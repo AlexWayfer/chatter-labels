@@ -308,14 +308,16 @@ export class AssignmentsList {
 		if (!await confirm(`Delete assignment "${assignment.user.formattedUsername}" from "${assignment.label.name}"?`)) return
 
 		deleteButton.disabled = true
+		const filterOut = assignments => assignments.filter(existing => {
+			return existing.user.id != assignment.user.id || existing.label.id != assignment.label.id
+		})
 
 		try {
-			await this.#mainStorage.set(
-				'assignments',
-				this.#assignments.filter(existing => {
-					return existing.user.id != assignment.user.id || existing.label.id != assignment.label.id
-				})
-			)
+			if (typeof this.#mainStorage.update === 'function') {
+				await this.#mainStorage.update('assignments', filterOut)
+			} else {
+				await this.#mainStorage.set('assignments', filterOut(this.#assignments))
+			}
 		} catch (error) {
 			deleteButton.disabled = false
 			this.#toastError.show(error)
@@ -336,8 +338,20 @@ export class AssignmentsList {
 				return
 			}
 
-			this.#assignments = [...this.#assignments, ...newAssignments]
-			await this.#mainStorage.set('assignments', this.#assignments)
+			const appendNew = assignments => {
+				const additions = newAssignments.filter(candidate => !assignments.some(existing => {
+					return existing.label.id == candidate.label.id && existing.user.id == candidate.user.id
+				}))
+
+				return [...assignments, ...additions]
+			}
+
+			if (typeof this.#mainStorage.update === 'function') {
+				this.#assignments = await this.#mainStorage.update('assignments', appendNew)
+			} else {
+				this.#assignments = appendNew(this.#assignments)
+				await this.#mainStorage.set('assignments', this.#assignments)
+			}
 			this.keepUnknownNicknames()
 			this.toastAdded.show()
 		} catch (error) {

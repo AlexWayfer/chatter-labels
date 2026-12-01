@@ -3,17 +3,47 @@ export class GitHubGist {
 	static API_VERSION = '2026-03-10'
 	static GIST_DESCRIPTION = 'Chatter Labels — synced data'
 
+	#token
+	#gistId
+	#etag = null
+
 	constructor(token, gistId = null) {
-		this.token = token
-		this.gistId = gistId
+		this.#token = token
+		this.#gistId = gistId
 	}
 
-	async get(keys) {
+	get token() {
+		return this.#token
+	}
+
+	set token(value) {
+		if (value === this.#token) return
+
+		this.#token = value
+		this.#etag = null
+	}
+
+	get gistId() {
+		return this.#gistId
+	}
+
+	set gistId(value) {
+		if (value === this.#gistId) return
+
+		this.#gistId = value
+		this.#etag = null
+	}
+
+	async get(keys, { conditional = false } = {}) {
 		if (!this.gistId) {
+			this.#etag = null
 			return {}
 		}
 
-		const gist = await this.#fetchGist()
+		const gist = await this.#fetchGist(conditional ? this.#etag : null)
+
+		if (!gist) return null
+
 		const result = {}
 
 		for (const key of keys) {
@@ -37,6 +67,7 @@ export class GitHubGist {
 		const fileName = this.#buildFileName(key)
 		const content = JSON.stringify(serializedValue, null, '\t')
 
+		this.#etag = null
 		await this.#patchGist(fileName, content)
 	}
 
@@ -71,9 +102,17 @@ export class GitHubGist {
 		return this.gistId
 	}
 
-	async #fetchGist() {
-		const response = await this.#request('GET', `/${this.gistId}`)
+	async #fetchGist(etag = null) {
+		const response = await this.#request(
+			'GET',
+			`/${this.gistId}`,
+			undefined,
+			etag ? { 'If-None-Match': etag } : undefined
+		)
 
+		if (etag && response.status === 304) return null
+
+		this.#etag = response.headers.get('ETag')
 		return response.json()
 	}
 
@@ -85,18 +124,23 @@ export class GitHubGist {
 		})
 	}
 
-	async #request(method, path, body = undefined) {
+	async #request(method, path, body = undefined, extraHeaders = undefined) {
 		const response = await fetch(`${this.constructor.API_BASE}${path}`, {
-			method: method,
+			method,
 			cache: 'no-store',
 			headers: {
 				'Authorization': `Bearer ${this.token}`,
 				'X-GitHub-Api-Version': this.constructor.API_VERSION,
 				'Accept': 'application/vnd.github+json',
-				'Content-Type': 'application/json'
+				'Content-Type': 'application/json',
+				...extraHeaders
 			},
 			body: JSON.stringify(body)
 		})
+
+		if (response.status === 304 && extraHeaders?.['If-None-Match']) {
+			return response
+		}
 
 		if (!response.ok) {
 			if (response.status == 401) throw new Error('Incorrect GitHub token.')

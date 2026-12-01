@@ -46,11 +46,25 @@ export class LabelsElement {
 			return assignments
 		}
 
-		const updatedAssignments = assignments.map(assignment => {
-			return assignment.user.id == user.id
-				? new Assignment({ ...assignment, user })
-				: assignment
-		})
+		const applySync = currentAssignments => {
+			if (!currentAssignments.some(
+				assignment => assignment.user.id == user.id && !assignment.user.equals(user)
+			)) {
+				return undefined
+			}
+
+			return currentAssignments.map(assignment => {
+				return assignment.user.id == user.id
+					? new Assignment({ ...assignment, user })
+					: assignment
+			})
+		}
+
+		if (typeof mainStorage.update === 'function') {
+			return mainStorage.update('assignments', applySync)
+		}
+
+		const updatedAssignments = applySync(assignments) ?? assignments
 
 		await mainStorage.set('assignments', updatedAssignments)
 
@@ -357,33 +371,58 @@ export class LabelsElement {
 		this.#setSaving(true)
 
 		try {
-			const newAssignments = Array.from(
+			const shownLabelIds = new Set(Array.from(
+				this.#formFieldsetsElement.querySelectorAll('input[name="label"]'),
+				checkbox => String(checkbox.value)
+			))
+			const selected = Array.from(
 				this.#formElement.querySelectorAll('input[name="label"]:checked'),
-				checkbox => {
-					const
-						label = this.#labels.find(label => label.id == checkbox.value),
-						existing = this.#assignments.find(
-							assignment => assignment.user.id == this.#user.id &&
-								assignment.label.id == checkbox.value
+				checkbox => ({
+					labelId: checkbox.value,
+					comment: checkbox.closest('fieldset').querySelector('input[name="comment"]').value
+				})
+			)
+			const assignedAtFallback = new Date().toISOString()
+			const mergeAssignments = (currentAssignments, currentLabels) => {
+				const kept = currentAssignments.filter(assignment => {
+					return assignment.user.id != this.#user.id || !shownLabelIds.has(String(assignment.label.id))
+				})
+				const newAssignments = []
+
+				for (const { labelId, comment } of selected) {
+					const label = currentLabels.find(item => item.id == labelId)
+
+					if (!label) continue
+
+					const existing =
+						currentAssignments.find(
+							assignment => assignment.user.id == this.#user.id && assignment.label.id == labelId
+						) ??
+						this.#assignments.find(
+							assignment => assignment.user.id == this.#user.id && assignment.label.id == labelId
 						)
 
-					return new Assignment({
+					newAssignments.push(new Assignment({
 						user: this.#user,
 						label,
-						assignedAt: existing?.assignedAt ?? new Date().toISOString(),
-						comment: checkbox.closest('fieldset').querySelector('input[name="comment"]').value
-					})
+						assignedAt: existing?.assignedAt ?? assignedAtFallback,
+						comment
+					}))
 				}
-			)
 
-			this.#assignments = [
-				...this.#assignments.filter(assignment => assignment.user.id != this.#user.id),
-				...newAssignments
-			]
+				return [...kept, ...newAssignments]
+			}
 
-			logger.debug('save this.#assignments = ', this.#assignments)
-
-			await this.#mainStorage.set('assignments', this.#assignments)
+			if (typeof this.#mainStorage.update === 'function') {
+				this.#assignments = await this.#mainStorage.update(
+					'assignments',
+					(assignments, { labels }) => mergeAssignments(assignments, labels)
+				)
+			} else {
+				this.#assignments = mergeAssignments(this.#assignments, this.#labels)
+				logger.debug('save this.#assignments = ', this.#assignments)
+				await this.#mainStorage.set('assignments', this.#assignments)
+			}
 		} finally {
 			this.#setSaving(false)
 		}

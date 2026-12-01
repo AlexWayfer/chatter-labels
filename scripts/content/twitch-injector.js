@@ -8,6 +8,12 @@ const teardownEvent = `chatter-labels:teardown:${chrome.runtime.id}`
 
 window.dispatchEvent(new Event(teardownEvent))
 
+let tornDown = false
+
+window.addEventListener(teardownEvent, () => {
+	tornDown = true
+}, { once: true })
+
 const
 	optionsStorage = await OptionsStorage.create(),
 	mainStorage = await MainStorage.create(optionsStorage),
@@ -33,23 +39,28 @@ const refreshChats = () => {
 	for (const chat of chats) chat.refresh()
 }
 
-window.addEventListener(
-	teardownEvent,
-	() => {
-		observer.disconnect()
-		document.removeEventListener('chatter-labels:user-id', refreshChats, true)
-		for (const chat of chats) chat.destroy()
-		ChatterCard.destroyAll()
-		profile.destroy()
-	},
-	{ once: true }
-)
+const cleanup = () => {
+	observer.disconnect()
+	document.removeEventListener('chatter-labels:user-id', refreshChats, true)
+	for (const chat of chats) chat.destroy()
+	ChatterCard.destroyAll()
+	profile.destroy()
+	mainStorage.destroy()
+	optionsStorage.destroy()
+}
 
-observer.observe(document.body, {
-	childList: true, subtree: true, attributes: true, attributeFilter: ['href']
-})
+if (tornDown) {
+	cleanup()
+} else {
+	window.addEventListener(teardownEvent, cleanup, { once: true })
 
-document.addEventListener('chatter-labels:user-id', refreshChats, true)
+	observer.observe(document.body, {
+		childList: true, subtree: true, attributes: true, attributeFilter: ['href']
+	})
 
-for (const chat of chats) chat.attachIfNeeded(document.body)
-ChatterCard.createIfNeeded(document.body, mainStorage)
+	document.addEventListener('chatter-labels:user-id', refreshChats, true)
+	mainStorage.startAutoRefresh()
+
+	for (const chat of chats) chat.attachIfNeeded(document.body)
+	ChatterCard.createIfNeeded(document.body, mainStorage)
+}

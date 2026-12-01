@@ -39,3 +39,74 @@ test('reports network errors without creating a replacement gist', async t => {
 	await assert.rejects(new GitHubGist('token', 'existing').ensureGistAccess(), /Offline/)
 	assert.equal(fetch.mock.callCount(), 1)
 })
+
+test('sends If-None-Match on conditional reads and returns null on 304', async t => {
+	const requests = []
+	let version = 1
+
+	t.mock.method(globalThis, 'fetch', async (_url, options) => {
+		const ifNoneMatch = options.headers['If-None-Match']
+
+		requests.push(ifNoneMatch)
+		const etag = `W/"v${version}"`
+
+		if (ifNoneMatch === etag) {
+			return new Response(null, { status: 304, headers: { ETag: etag } })
+		}
+
+		return new Response(JSON.stringify({
+			files: {
+				'labels.json': { content: JSON.stringify([{ id: 'friend' }]) },
+				'assignments.json': { content: JSON.stringify(version === 1 ? [] : [{ userId: '42', labelId: 'friend' }]) }
+			}
+		}), { status: 200, headers: { ETag: etag } })
+	})
+	const provider = new GitHubGist('token', 'existing')
+
+	assert.deepEqual(await provider.get(['labels', 'assignments']), {
+		labels: [{ id: 'friend' }],
+		assignments: []
+	})
+	assert.equal(await provider.get(['labels', 'assignments'], { conditional: true }), null)
+	version = 2
+	assert.deepEqual(await provider.get(['labels', 'assignments'], { conditional: true }), {
+		labels: [{ id: 'friend' }],
+		assignments: [{ userId: '42', labelId: 'friend' }]
+	})
+	assert.equal(await provider.get(['labels', 'assignments'], { conditional: true }), null)
+	assert.deepEqual(requests, [undefined, 'W/"v1"', 'W/"v1"', 'W/"v2"'])
+})
+
+test('clears cached ETag after writes and credential changes', async t => {
+	const requests = []
+
+	t.mock.method(globalThis, 'fetch', async (_url, options) => {
+		requests.push({ method: options.method, ifNoneMatch: options.headers['If-None-Match'] })
+		if (options.method === 'PATCH') return Response.json({ id: 'existing' })
+		return new Response(JSON.stringify({
+			files: {
+				'assignments.json': { content: '[]' }
+			}
+		}), { status: 200, headers: { ETag: '"etag-1"' } })
+	})
+	const provider = new GitHubGist('token', 'existing')
+
+	await provider.get(['assignments'])
+	await provider.get(['assignments'], { conditional: true })
+	await provider.set('assignments', [])
+	await provider.get(['assignments'], { conditional: true })
+	await provider.get(['assignments'], { conditional: true })
+	provider.gistId = 'another'
+	await provider.get(['assignments'], { conditional: true })
+	provider.token = 'next-token'
+	await provider.get(['assignments'], { conditional: true })
+	assert.deepEqual(requests, [
+		{ method: 'GET', ifNoneMatch: undefined },
+		{ method: 'GET', ifNoneMatch: '"etag-1"' },
+		{ method: 'PATCH', ifNoneMatch: undefined },
+		{ method: 'GET', ifNoneMatch: undefined },
+		{ method: 'GET', ifNoneMatch: '"etag-1"' },
+		{ method: 'GET', ifNoneMatch: undefined },
+		{ method: 'GET', ifNoneMatch: undefined }
+	])
+})

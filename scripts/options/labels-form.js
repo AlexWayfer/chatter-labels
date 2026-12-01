@@ -22,6 +22,7 @@ export class LabelsForm extends Form {
 	#mainStorage
 	#optionsStorage
 	#labels
+	#renderedLabels = null
 	#assignments
 	#assignmentsLists = new WeakMap()
 	#fieldsetsElement
@@ -307,14 +308,37 @@ export class LabelsForm extends Form {
 		this.#fieldsetsElement.replaceChildren()
 
 		this.#labels.forEach(label => this.add(label))
+		this.#renderedLabels = this.#readFieldsetLabels().map(label => label.toJSON())
 		this.#updateScriptAccess()
+	}
+
+	#readFieldsetLabels() {
+		return this.#fieldsets.map(fieldset => new Label(
+			Object.fromEntries(
+				Array.from(fieldset.querySelectorAll('input[name], textarea[name="script"]')).map(
+					input => [input.name, input.type == 'checkbox' ? input.checked : input.value]
+				)
+			)
+		))
+	}
+
+	#hasUnsavedChanges() {
+		if (!this.#renderedLabels) return false
+		if (this._element.querySelector('.label-removing')) return true
+		if (this.#fieldsets.some(fieldset => fieldset.querySelector('.add-assignments textarea')?.value.trim())) {
+			return true
+		}
+
+		const current = this.#readFieldsetLabels().map(label => label.toJSON())
+
+		return JSON.stringify(current) !== JSON.stringify(this.#renderedLabels)
 	}
 
 	#subscribe() {
 		this.#mainStorage.subscribe('labels', labels => {
 			this.#labels = labels
 
-			if (this._saving) return
+			if (this._saving || this.#hasUnsavedChanges()) return
 
 			this.#renderLabels()
 		})
@@ -364,17 +388,20 @@ export class LabelsForm extends Form {
 				labelsByFieldset.set(fieldset, label)
 			}
 
-			this.#labels = [...labelsByFieldset.values()]
+			const nextLabels = [...labelsByFieldset.values()]
+			const hadRemovedLabels = this.#labels.some(
+				previous => !nextLabels.some(label => label.id == previous.id)
+			)
+
+			this.#labels = nextLabels
+			this.#renderedLabels = nextLabels.map(label => label.toJSON())
 
 			logger.debug('this.#labels = ', this.#labels)
 
 			await this.#mainStorage.set('labels', this.#labels)
 
-			this.#assignments = this.#assignments.filter(
-				assignment => this.#labels.some(label => label.id == assignment.label.id)
-			)
-
 			const listsWithPending = []
+			const pendingAssignments = []
 
 			for (const [fieldset, label] of labelsByFieldset) {
 				const list = this.#assignmentsLists.get(fieldset)
@@ -384,11 +411,32 @@ export class LabelsForm extends Form {
 
 				if (!pending.length) continue
 
-				this.#assignments.push(...pending)
+				pendingAssignments.push(...pending)
 				listsWithPending.push(list)
 			}
 
-			await this.#mainStorage.set('assignments', this.#assignments)
+			const mergeSavedAssignments = assignments => {
+				const valid = assignments.filter(
+					assignment => this.#labels.some(label => label.id == assignment.label.id)
+				)
+				const additions = pendingAssignments.filter(candidate => !valid.some(existing => {
+					return existing.label.id == candidate.label.id && existing.user.id == candidate.user.id
+				}))
+
+				return [...valid, ...additions]
+			}
+
+			if (typeof this.#mainStorage.update === 'function') {
+				if (hadRemovedLabels || pendingAssignments.length) {
+					this.#assignments = await this.#mainStorage.update('assignments', mergeSavedAssignments)
+				} else {
+					await this.#mainStorage.refresh({ broadcast: false })
+					this.#assignments = await this.#mainStorage.get('assignments')
+				}
+			} else {
+				this.#assignments = mergeSavedAssignments(this.#assignments)
+				await this.#mainStorage.set('assignments', this.#assignments)
+			}
 
 			for (const list of listsWithPending) list.toastAdded.show()
 			for (const fieldset of labelsByFieldset.keys()) {

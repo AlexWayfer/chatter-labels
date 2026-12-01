@@ -76,3 +76,45 @@ for (const site of ['twitch', 'lurkology']) {
 		}
 	})
 }
+
+test('refreshes open injectors when tab becomes visible after cooldown and stops on teardown', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+	let gistChecks = 0
+	const originalFetch = globalThis.fetch
+	const originalSyncGet = chrome.storage.sync.get
+
+	chrome.storage.sync.get = async () => ({
+		storage: { githubGist: { token: 'token', gistId: 'gist-1' } }
+	})
+	globalThis.fetch = async url => {
+		if (String(url).startsWith('https://api.github.com/gists/')) {
+			gistChecks++
+			return new Response(JSON.stringify({
+				files: {
+					'labels.json': { content: '[]' },
+					'assignments.json': { content: '[]' }
+				}
+			}), { status: 200, headers: { ETag: `"v${gistChecks}"` } })
+		}
+		return originalFetch(url)
+	}
+	const runtimeId = 'twitch-auto-refresh'
+
+	try {
+		chrome.runtime.id = runtimeId
+		await import(`../scripts/content/twitch-injector.js?instance=${++sequence}`)
+		assert.equal(gistChecks, 1)
+		t.mock.timers.tick(60000)
+		await Promise.resolve()
+		await Promise.resolve()
+		assert.equal(gistChecks, 2)
+		window.dispatchEvent(new Event(`chatter-labels:teardown:${runtimeId}`))
+		t.mock.timers.tick(120000)
+		await Promise.resolve()
+		assert.equal(gistChecks, 2)
+	} finally {
+		globalThis.fetch = originalFetch
+		chrome.storage.sync.get = originalSyncGet
+		window.dispatchEvent(new Event(`chatter-labels:teardown:${runtimeId}`))
+	}
+})

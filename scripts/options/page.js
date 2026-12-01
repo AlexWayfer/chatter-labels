@@ -24,3 +24,8 @@ const mainStorage = await MainStorage.create(optionsStorage)
 // logger.debug('optionsStorage = ', optionsStorage)
 
 new LabelsForm(document.querySelector('.labels'), mainStorage, optionsStorage)
+mainStorage.startAutoRefresh()
+window.addEventListener('pagehide', () => {
+	mainStorage.destroy()
+	optionsStorage.destroy()
+}, { once: true })

@@ -436,3 +436,82 @@ test('discovers a header when its login arrives after the heading', async t => {
 	await setImmediate()
 	assert.equal(document.querySelector('.chatter-labels-popup')?.getAttribute('aria-label'), 'Labels for loaded')
 })
+
+test('preserves concurrent CustomTV assignments and new labels when saving or syncing a chatter', async () => {
+	globalThis.chrome.storage = {
+		onChanged: { addListener() {}, removeListener() {} },
+		local: { async set() {} }
+	}
+	const { MainStorage } = await import('../scripts/storage/main.js')
+	const remote = {
+		labels: [{ id: 'friend', name: 'Friend', icon: 'https://example.com/icon.png', enabled: true }],
+		assignments: [{
+			userId: 'renamed',
+			username: 'OldName',
+			login: 'oldname',
+			labelId: 'friend',
+			assignedAt: '2026-12-01T09:00:00.000Z',
+			comment: ''
+		}]
+	}
+	const mainStorage = new MainStorage({
+		async get() {
+			return structuredClone(remote)
+		},
+		async set(key, value) {
+			remote[key] = value
+		}
+	})
+	const editor = await LabelsElement.create(new User({ id: 'one', login: 'one', username: 'One' }), mainStorage)
+
+	try {
+		remote.labels.push({ id: 'vip', name: 'VIP', icon: 'https://example.com/vip.png', enabled: true })
+		remote.assignments.push(
+			{
+				userId: 'customtv',
+				username: 'CustomTV',
+				login: 'customtv',
+				labelId: 'friend',
+				assignedAt: '2026-12-01T10:00:00.000Z',
+				comment: 'From TV'
+			},
+			{
+				userId: 'one',
+				username: 'One',
+				login: 'one',
+				labelId: 'vip',
+				assignedAt: '2026-12-01T10:01:00.000Z',
+				comment: 'Assigned on TV'
+			}
+		)
+
+		editor.element.querySelector('input[name="label"]').checked = true
+		editor.element.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+
+		assert.deepEqual(
+			remote.assignments.map(item => `${item.userId}:${item.labelId}`),
+			['renamed:friend', 'customtv:friend', 'one:vip', 'one:friend']
+		)
+
+		remote.assignments.push({
+			userId: 'another-tv',
+			username: 'AnotherTV',
+			login: 'anothertv',
+			labelId: 'friend',
+			assignedAt: '2026-12-01T10:02:00.000Z',
+			comment: ''
+		})
+		const syncedEditor = await LabelsElement.create(
+			new User({ id: 'renamed', login: 'newname', username: 'NewName' }),
+			mainStorage
+		)
+
+		syncedEditor.unsubscribe()
+		assert.equal(remote.assignments.find(item => item.userId === 'renamed').username, 'NewName')
+		assert.ok(remote.assignments.some(item => item.userId === 'another-tv'))
+	} finally {
+		editor.unsubscribe()
+		mainStorage.destroy?.()
+	}
+})

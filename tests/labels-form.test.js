@@ -185,3 +185,58 @@ test('adds new labels at the top while preserving stored and saved order', async
 	await setImmediate()
 	assert.equal(removing.isConnected, false)
 })
+
+test('keeps unsaved label drafts on external label updates and preserves remote assignments when saving', async () => {
+	globalThis.chrome = {
+		runtime: { id: 'test' },
+		storage: { onChanged: { addListener() {}, removeListener() {} }, local: { async set() {} } }
+	}
+	const { MainStorage } = await import('../scripts/storage/main.js')
+	const remote = {
+		labels: [{ id: 'first', name: 'First', icon: 'data:image/svg+xml,<svg/>', enabled: true, script: '' }],
+		assignments: []
+	}
+	const storage = new MainStorage({
+		async get() {
+			return structuredClone(remote)
+		},
+		async set(key, value) {
+			remote[key] = value
+		}
+	})
+	const container = document.querySelector('.labels').cloneNode(true)
+
+	document.body.append(container)
+	window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true })
+	const form = new LabelsForm(container, storage, { subscribe() {} })
+
+	try {
+		await setImmediate()
+		container.querySelector('button.add').click()
+		const draft = container.querySelector('.fieldsets fieldset')
+
+		draft.querySelector('[name="name"]').value = 'Draft'
+		draft.querySelector('[name="icon"]').value = 'data:image/svg+xml,<svg/>'
+
+		remote.labels.push({ id: 'remote', name: 'Remote', icon: 'data:image/svg+xml,<svg/>', enabled: true, script: '' })
+		remote.assignments.push({
+			userId: 'tv-user',
+			username: 'TVUser',
+			login: 'tvuser',
+			labelId: 'first',
+			assignedAt: '2026-12-01T10:00:00.000Z',
+			comment: 'From TV'
+		})
+		await storage.refresh()
+		assert.deepEqual(
+			[...container.querySelectorAll('.fieldsets fieldset [name="name"]')].map(input => input.value),
+			['Draft', 'First']
+		)
+
+		await form._save()
+		assert.equal(remote.assignments.some(item => item.userId === 'tv-user' && item.labelId === 'first'), true)
+	} finally {
+		container.remove()
+		storage.destroy?.()
+	}
+})

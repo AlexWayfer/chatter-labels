@@ -11,10 +11,10 @@ export class OptionsStorage extends BaseStorage {
 		this._provider = new ChromeSync()
 	}
 
-	async _load() {
+	async _load(options) {
 		return super._load({
 			storage: {},
 			theme: 'system'
-		})
+		}, options)
 	}
 }

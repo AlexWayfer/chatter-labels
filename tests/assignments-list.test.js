@@ -216,3 +216,51 @@ test('updates clean comments from storage while preserving local drafts and remo
 	assert.equal(elements[0].querySelectorAll('li').length, 1)
 	assert.equal(elements[1].querySelectorAll('li').length, 1)
 })
+
+test('preserves concurrent remote assignments when adding or deleting in AssignmentsList', async () => {
+	const { provider, elements } = await setupEditors()
+
+	mock.method(TwitchAPI, 'fetchUsers', async () => [{ id: 'three', login: 'three', displayName: 'Three' }])
+	provider.data.assignments.push({
+		userId: 'from-tv',
+		username: 'FromTV',
+		login: 'fromtv',
+		labelId: 'friend',
+		assignedAt: '2026-11-05T00:00:00Z',
+		comment: 'TV'
+	})
+	elements[0].querySelector('.add-assignments textarea').value = 'three'
+	elements[0].querySelector('.add-assignments').dispatchEvent(new window.Event('submit', { cancelable: true }))
+	await setImmediate()
+	assert.ok(provider.data.assignments.some(item => item.userId === 'from-tv'))
+	assert.ok(provider.data.assignments.some(item => item.userId === 'three' && item.labelId === 'friend'))
+
+	const dialog = document.querySelector('dialog.confirm')
+
+	dialog.showModal = () => {
+		dialog.open = true
+	}
+	dialog.close = () => {
+		dialog.open = false
+		dialog.dispatchEvent(new window.Event('close'))
+	}
+	provider.data.assignments.push({
+		userId: 'from-tv-2',
+		username: 'FromTV2',
+		login: 'fromtv2',
+		labelId: 'friend',
+		assignedAt: '2026-11-06T00:00:00Z',
+		comment: ''
+	})
+	const removeButton = [...elements[0].querySelectorAll('li')].find(
+		row => row.querySelector('.username').textContent === 'one'
+	).querySelector('button.delete-assignment')
+
+	removeButton.click()
+	await setImmediate()
+	dialog.returnValue = 'ok'
+	dialog.close()
+	await setImmediate()
+	assert.equal(provider.data.assignments.some(item => item.userId === 'one' && item.labelId === 'friend'), false)
+	assert.equal(provider.data.assignments.some(item => item.userId === 'from-tv-2' && item.labelId === 'friend'), true)
+})
