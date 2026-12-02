@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7 (2026-12-02)
+
+*   Sync labels and assignments from GitHub Gist in the background.
+*   Show assignment comments in label badge tooltips.
+*   Place the Configure link beside the Labels heading in the popup.
+*   Fix popup alignment across extension copies.
+*   Place the label comment input above check results in the popup.
+*   Show a saving spinner on the popup Save button, followed by a `Saved!` confirmation.
+*   Allow stopping running label checks.
+*   Show compact live progress during label checks.
+*   Preserve BestLogs error details on failed searches.
+*   Save labels and assignments with `Ctrl+S` on the options page.
+
 ## 1.6 (2026-11-17)
 
 *   Add drag handles and keyboard shortcuts for reordering labels.
