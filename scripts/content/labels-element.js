@@ -359,6 +359,7 @@ export class LabelsElement {
 	#setSaving(saving) {
 		this.#saving = saving
 		this.#submitButtonElement.disabled = saving
+		this.#submitButtonElement.setAttribute('aria-busy', String(saving))
 		this.#formElement.querySelectorAll('input[name="label"]').forEach(checkbox => {
 			checkbox.disabled = saving
 			checkbox.closest('fieldset').querySelector('input[name="comment"]').disabled = saving || !checkbox.checked

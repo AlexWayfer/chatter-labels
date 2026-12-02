@@ -84,6 +84,7 @@ test('disables label checkboxes throughout saving, including storage rerenders',
 		form.querySelector('input').checked = true
 		form.dispatchEvent(new Event('submit', { cancelable: true }))
 		assert.equal(button.disabled, true)
+		assert.equal(button.getAttribute('aria-busy'), 'true')
 		assert.equal(form.querySelector('input').disabled, true)
 		assert.equal(form.querySelector('[name="comment"]').disabled, true)
 		form.querySelector('input').click()
@@ -93,6 +94,7 @@ test('disables label checkboxes throughout saving, including storage rerenders',
 		finish()
 		await setImmediate()
 		assert.equal(button.disabled, false)
+		assert.equal(button.getAttribute('aria-busy'), 'false')
 		assert.equal(form.querySelector('input').disabled, false)
 		assert.equal(form.querySelector('input').checked, true)
 		assert.equal(form.querySelector('[name="comment"]').disabled, false)
