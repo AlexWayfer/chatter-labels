@@ -21,6 +21,7 @@ export class LabelsElement {
 	#submitButtonElement
 	#formFieldsetsElement
 	#saving = false
+	#savedTimeoutId = null
 	#checks = new Map()
 	#destroyed = false
 	#scriptAccess
@@ -99,6 +100,8 @@ export class LabelsElement {
 
 	unsubscribe() {
 		this.#destroyed = true
+		clearTimeout(this.#savedTimeoutId)
+		this.#savedTimeoutId = null
 		this.#scriptAccess.destroy()
 		this.#checks.clear()
 		this.#subscriptions.forEach(subscription => subscription())
@@ -146,6 +149,9 @@ export class LabelsElement {
 
 			this.#save()
 		})
+		const resetSaved = () => this.#setSaved(false)
+		this.#formElement.addEventListener('input', resetSaved)
+		this.#formElement.addEventListener('change', resetSaved)
 
 		this.#formFieldsetsElement = this.#formElement.querySelector('.fieldsets')
 		this.#scriptAccess = new UserScriptsNotice(this.element.querySelector('.user-scripts-notice'), enabled => {
@@ -356,9 +362,21 @@ export class LabelsElement {
 		}
 	}
 
+	#setSaved(saved) {
+		clearTimeout(this.#savedTimeoutId)
+		this.#savedTimeoutId = null
+		this.#submitButtonElement.classList.toggle('saved', saved)
+		this.#submitButtonElement.disabled = this.#saving || saved
+		if (saved) {
+			this.#savedTimeoutId = setTimeout(() => {
+				this.#setSaved(false)
+			}, 1500)
+		}
+	}
+
 	#setSaving(saving) {
 		this.#saving = saving
-		this.#submitButtonElement.disabled = saving
+		this.#submitButtonElement.disabled = saving || this.#submitButtonElement.classList.contains('saved')
 		this.#submitButtonElement.setAttribute('aria-busy', String(saving))
 		this.#formElement.querySelectorAll('input[name="label"]').forEach(checkbox => {
 			checkbox.disabled = saving
@@ -369,6 +387,7 @@ export class LabelsElement {
 
 	async #save() {
 		if (this.#saving) return
+		this.#setSaved(false)
 		this.#setSaving(true)
 
 		try {
@@ -424,6 +443,7 @@ export class LabelsElement {
 				logger.debug('save this.#assignments = ', this.#assignments)
 				await this.#mainStorage.set('assignments', this.#assignments)
 			}
+			if (!this.#destroyed) this.#setSaved(true)
 		} finally {
 			this.#setSaving(false)
 		}

@@ -391,6 +391,30 @@
 				}
 			}
 		}
+
+		button[type="submit"] {
+			display: inline-grid;
+			grid-template-columns: auto auto;
+			place-items: center;
+
+			&::before {
+				grid-area: 1 / 1;
+			}
+
+			&[aria-busy="true"] {
+				gap: 6px;
+			}
+
+			& > span {
+				grid-area: 1 / 2;
+				visibility: hidden;
+			}
+
+			&:not(.saved) > .text-save,
+			&.saved > .text-saved {
+				visibility: visible;
+			}
+		}
 	}
 }
 

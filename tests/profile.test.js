@@ -67,6 +67,7 @@ const createCard = async storage => {
 test('disables label checkboxes throughout saving, including storage rerenders', async () => {
 	const { storage } = setup()
 	const editor = await LabelsElement.create(new User({ id: 'one', login: 'one' }), storage)
+	document.body.append(editor.element)
 	const form = editor.element.querySelector('form')
 	const button = form.querySelector('button[type="submit"]')
 	const originalSet = storage.set.bind(storage)
@@ -93,13 +94,56 @@ test('disables label checkboxes throughout saving, including storage rerenders',
 		assert.equal(saving.mock.callCount(), 1)
 		finish()
 		await setImmediate()
-		assert.equal(button.disabled, false)
+		assert.equal(button.disabled, true)
+		assert.equal(button.classList.contains('saved'), true)
 		assert.equal(button.getAttribute('aria-busy'), 'false')
 		assert.equal(form.querySelector('input').disabled, false)
 		assert.equal(form.querySelector('input').checked, true)
 		assert.equal(form.querySelector('[name="comment"]').disabled, false)
 		form.querySelector('input').click()
 		assert.equal(form.querySelector('input').checked, false)
+		assert.equal(button.classList.contains('saved'), false)
+		assert.equal(button.disabled, false)
+	} finally {
+		editor.unsubscribe()
+	}
+})
+
+test('shows Saved! on the popup Save button for 1.5s and clears it on input or timer', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] })
+	const { storage } = setup()
+	const editor = await LabelsElement.create(new User({ id: 'one', login: 'one' }), storage)
+	document.body.append(editor.element)
+	const form = editor.element.querySelector('form')
+	const button = form.querySelector('button[type="submit"]')
+
+	try {
+		assert.equal(button.querySelector('.text-save').textContent, 'Save')
+		assert.equal(button.querySelector('.text-saved').textContent, 'Saved!')
+
+		form.dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+
+		assert.equal(button.classList.contains('saved'), true)
+		assert.equal(button.disabled, true)
+
+		t.mock.timers.tick(1499)
+		assert.equal(button.classList.contains('saved'), true)
+		assert.equal(button.disabled, true)
+
+		t.mock.timers.tick(1)
+		assert.equal(button.classList.contains('saved'), false)
+		assert.equal(button.disabled, false)
+
+		form.querySelector('input[name="label"]').click()
+		form.dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+		assert.equal(button.classList.contains('saved'), true)
+		assert.equal(button.disabled, true)
+
+		form.querySelector('[name="comment"]').dispatchEvent(new Event('input', { bubbles: true }))
+		assert.equal(button.classList.contains('saved'), false)
+		assert.equal(button.disabled, false)
 	} finally {
 		editor.unsubscribe()
 	}
