@@ -1,4 +1,5 @@
 import { logger } from '../logger.js'
+import { Assignment } from '../models/assignment.js'
 import { Label } from '../models/label.js'
 import { AssignmentsList } from './assignments-list.js'
 import { confirm } from './confirm-dialog.js'
@@ -86,12 +87,39 @@ export class LabelsForm extends Form {
 			sortable.option('animation', reducedMotion.matches ? 0 : animationDuration)
 		})
 
-		this.#fieldsetsElement.ownerDocument.addEventListener('keydown', event => {
-			if (event.key !== 'Escape' || !this.#dragging) return
+		const ownerDocument = this.#fieldsetsElement.ownerDocument
+
+		ownerDocument.addEventListener('keydown', event => {
+			if (event.key === 'Escape' && this.#dragging) {
+				event.preventDefault()
+				// Sortable uses pointercancel to clean up a fallback drag.
+				this.#fieldsetsElement.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))
+				return
+			}
+
+			if (
+				event.isComposing ||
+				event.repeat ||
+				!(event.ctrlKey || event.metaKey) ||
+				event.altKey ||
+				event.shiftKey ||
+				event.code !== 'KeyS' && event.key.toLowerCase() !== 's'
+			) return
+
+			if (!this._element.isConnected) return
 
 			event.preventDefault()
-			// Sortable uses pointercancel to clean up a fallback drag.
-			this.#fieldsetsElement.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))
+
+			if (
+				this.#dragging ||
+				this._element.classList.contains('loading') ||
+				this._element.classList.contains('error') ||
+				this._submitButtonElement.disabled ||
+				ownerDocument.querySelector('dialog[open]')
+			) return
+
+			this.#validateUniqueNames()
+			this._element.querySelector('form[name="labels"]').requestSubmit()
 		})
 
 		this._element.querySelector('button.add').addEventListener('click', _event => {
@@ -402,11 +430,15 @@ export class LabelsForm extends Form {
 
 			const listsWithPending = []
 			const pendingAssignments = []
+			const pendingCommentsByLabel = new Map()
 
 			for (const [fieldset, label] of labelsByFieldset) {
 				const list = this.#assignmentsLists.get(fieldset)
 
 				list.label = label
+				const comments = list.takePendingComments()
+
+				if (comments.size) pendingCommentsByLabel.set(label.id, comments)
 				const pending = await list.takePending()
 
 				if (!pending.length) continue
@@ -416,9 +448,13 @@ export class LabelsForm extends Form {
 			}
 
 			const mergeSavedAssignments = assignments => {
-				const valid = assignments.filter(
-					assignment => this.#labels.some(label => label.id == assignment.label.id)
-				)
+				const valid = assignments
+					.filter(assignment => this.#labels.some(label => label.id == assignment.label.id))
+					.map(assignment => {
+						const comment = pendingCommentsByLabel.get(assignment.label.id)?.get(String(assignment.user.id))
+
+						return comment === undefined ? assignment : new Assignment({ ...assignment, comment })
+					})
 				const additions = pendingAssignments.filter(candidate => !valid.some(existing => {
 					return existing.label.id == candidate.label.id && existing.user.id == candidate.user.id
 				}))
@@ -427,7 +463,7 @@ export class LabelsForm extends Form {
 			}
 
 			if (typeof this.#mainStorage.update === 'function') {
-				if (hadRemovedLabels || pendingAssignments.length) {
+				if (hadRemovedLabels || pendingAssignments.length || pendingCommentsByLabel.size) {
 					this.#assignments = await this.#mainStorage.update('assignments', mergeSavedAssignments)
 				} else {
 					await this.#mainStorage.refresh({ broadcast: false })

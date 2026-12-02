@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
-import { test } from 'node:test'
+import { afterEach, mock, test } from 'node:test'
 import { JSDOM } from 'jsdom'
+import { Assignment } from '../scripts/models/assignment.js'
 import { scriptExamples } from '../scripts/label-checks/examples.js'
+import { TwitchAPI } from '../scripts/twitch/api.js'
 
 const { window } = new JSDOM(await readFile(new URL('../pages/options.html', import.meta.url), 'utf8'))
 
@@ -205,6 +207,10 @@ test('keeps unsaved label drafts on external label updates and preserves remote 
 		}
 	})
 	const container = document.querySelector('.labels').cloneNode(true)
+	const submitButton = container.querySelector('form[name="labels"] button[type="submit"]')
+
+	submitButton.disabled = false
+	submitButton.classList.remove('saved', 'saving')
 
 	document.body.append(container)
 	window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true })
@@ -238,5 +244,111 @@ test('keeps unsaved label drafts on external label updates and preserves remote 
 	} finally {
 		container.remove()
 		storage.destroy?.()
+	}
+})
+
+afterEach(() => {
+	mock.restoreAll()
+})
+
+test('saves labels, pending assignments, and edited assignment comments on Ctrl-S', async () => {
+	const subscriptions = new Map()
+	const storage = {
+		data: {
+			labels: [{
+				id: 'friend',
+				name: 'Friend',
+				icon: 'data:image/svg+xml,<svg/>',
+				enabled: true,
+				script: ''
+			}],
+			assignments: [new Assignment({
+				user: { id: 'existing', username: 'Existing', login: 'existing' },
+				label: { id: 'friend', name: 'Friend' },
+				assignedAt: '2026-12-01T10:00:00.000Z',
+				comment: 'Old comment'
+			})]
+		},
+		async get(key) {
+			return structuredClone(this.data[key])
+		},
+		async set(key, value) {
+			this.data[key] = value
+			for (const callback of subscriptions.get(key) ?? []) callback(value)
+		},
+		async update(key, updater) {
+			const next = updater(await this.get(key))
+
+			await this.set(key, next)
+			return next
+		},
+		subscribe(key, callback) {
+			const callbacks = subscriptions.get(key) ?? new Set()
+
+			callbacks.add(callback)
+			subscriptions.set(key, callbacks)
+			return () => callbacks.delete(callback)
+		}
+	}
+	const container = document.querySelector('.labels').cloneNode(true)
+	const submitButton = container.querySelector('form[name="labels"] button[type="submit"]')
+
+	submitButton.disabled = false
+	submitButton.classList.remove('saved', 'saving')
+
+	document.body.append(container)
+	window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true })
+	mock.method(TwitchAPI, 'fetchUsers', async nicknames => nicknames.map(nickname => ({
+		id: nickname,
+		login: nickname.toLowerCase(),
+		displayName: nickname
+	})))
+
+	new LabelsForm(container, storage, { subscribe() {} })
+
+	try {
+		await setImmediate()
+		const fieldset = container.querySelector('.fieldsets fieldset')
+
+		fieldset.querySelector('input[name="name"]').value = 'Close Friend'
+		fieldset.querySelector('.add-assignments textarea').value = 'NewChatter'
+		fieldset.querySelector('.assignment-comment input[name="comment"]').value = 'Updated comment'
+
+		const blockedDialog = document.querySelector('dialog.confirm')
+
+		blockedDialog.open = true
+		const blockedEvent = new window.KeyboardEvent('keydown', {
+			key: 's',
+			code: 'KeyS',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		})
+
+		document.dispatchEvent(blockedEvent)
+		assert.equal(blockedEvent.defaultPrevented, true)
+		await setImmediate()
+		assert.equal(storage.data.labels[0].name, 'Friend')
+		blockedDialog.open = false
+
+		const saveEvent = new window.KeyboardEvent('keydown', {
+			key: 'ы',
+			code: 'KeyS',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		})
+
+		document.dispatchEvent(saveEvent)
+		assert.equal(saveEvent.defaultPrevented, true)
+		await setImmediate()
+		await setImmediate()
+
+		assert.equal(storage.data.labels[0].name, 'Close Friend')
+		assert.equal(storage.data.assignments.length, 2)
+		assert.equal(storage.data.assignments[0].comment, 'Updated comment')
+		assert.equal(storage.data.assignments[1].user.login, 'newchatter')
+	} finally {
+		container.remove()
 	}
 })

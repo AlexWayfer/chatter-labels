@@ -142,6 +142,19 @@ export class AssignmentsList {
 		return newAssignments
 	}
 
+	takePendingComments() {
+		const updates = new Map()
+
+		for (const row of this.#rows.values()) {
+			const comment = row.element.querySelector('input[name="comment"]')
+
+			if (comment.value === row.savedComment) continue
+			updates.set(String(row.assignment.user.id), comment.value)
+		}
+
+		return updates
+	}
+
 	keepUnknownNicknames() {
 		this.#textarea.value = this.#unknownNicknames.join('\n')
 		if (!this.#unknownNicknames.length) this.#comment.value = ''
@@ -197,6 +210,8 @@ export class AssignmentsList {
 				if (row.savedComment !== assignment.comment) {
 					row.element.querySelector('details').open = !!assignment.comment
 				}
+			} else if (comment.value === assignment.comment) {
+				row.element.querySelector('details').open = !!assignment.comment
 			}
 			row.savedComment = assignment.comment
 			comment.setAttribute('aria-label', `Comment for ${assignment.user.formattedUsername} (optional)`)
