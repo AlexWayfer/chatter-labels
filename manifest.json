@@ -37,9 +37,6 @@
 			"matches": ["https://*.twitch.tv/*", "https://lurkology.com/*"],
 			"js": [
 				"scripts/content/loader.js"
-			],
-			"css": [
-				"styles/content.css"
 			]
 		}
 	],
@@ -52,7 +49,8 @@
 				"scripts/models/**",
 				"scripts/storage/**",
 				"scripts/twitch/**",
-				"scripts/content/**"
+				"scripts/content/**",
+				"styles/content.css"
 			]
 		}
 	],

@@ -37,6 +37,7 @@ export class ChatMessage {
 			this.#iconsElement = document.createElement('span')
 			this.#iconsElement.classList.add('chatter-labels-icons')
 			this.#iconsElement.dataset.chatterLabelsExt = chrome.runtime.id
+			if (this.#chat.kind.site) this.#iconsElement.dataset.chatterLabelsSite = this.#chat.kind.site
 		}
 
 		for (const extra of existingIcons) {

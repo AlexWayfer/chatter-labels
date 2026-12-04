@@ -141,6 +141,7 @@ export class LabelsElement {
 
 	#createElement() {
 		this.element = document.importNode(elementTemplate.content, true).firstElementChild
+		if (chrome.runtime?.id) this.element.dataset.chatterLabelsExt = chrome.runtime.id
 
 		this.#formElement = this.element.querySelector('form')
 		this.#submitButtonElement = this.#formElement.querySelector('button[type="submit"]')

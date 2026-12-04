@@ -20,7 +20,7 @@ export class Lurkology {
 	#request
 	#destroyed = false
 
-	kind = { usernameSelector: Lurkology.USERNAME_SELECTOR }
+	kind = { usernameSelector: Lurkology.USERNAME_SELECTOR, site: 'lurkology' }
 
 	static async create(storage) {
 		const [labels, assignments] = await Promise.all([storage.get('labels'), storage.get('assignments')])
@@ -29,7 +29,6 @@ export class Lurkology {
 	}
 
 	constructor(storage, labels, assignments) {
-		document.documentElement.classList.add('chatter-labels-lurkology-page')
 		this.#storage = storage
 		this.labels = labels
 		this.assignments = assignments
@@ -147,7 +146,6 @@ export class Lurkology {
 	destroy() {
 		if (this.#destroyed) return
 		this.#destroyed = true
-		document.documentElement.classList.remove('chatter-labels-lurkology-page')
 		this.#observer.disconnect()
 		document.removeEventListener('click', this.#onClick, true)
 		document.removeEventListener('chatter-labels:lurkology-users', this.#onUsers)

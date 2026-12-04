@@ -359,6 +359,9 @@ test('places live labels after stream information without splitting the existing
 	assert.equal(support.querySelector('.chatter-labels-control'), null)
 	assert.equal(support.nextElementSibling.className, 'stream-info')
 	assert.equal(document.querySelector('.stream-info').nextElementSibling.className, 'chatter-labels-control')
+	assert.equal(document.querySelector('.chatter-labels-control').dataset.chatterLabelsExt, 'test')
+	assert.equal(document.querySelector('.chatter-labels-popup').dataset.chatterLabelsExt, 'test')
+	assert.equal(document.querySelector('.chatter-labels').dataset.chatterLabelsExt, 'test')
 	assert.equal(document.querySelector('a').nextElementSibling.className, 'verified')
 })
 

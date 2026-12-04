@@ -200,5 +200,16 @@ test('shows labels on open reply thread messages and ignores other dialogs', asy
 
 	assert.equal(document.querySelectorAll('.chatter-labels-icon').length, 1)
 	assert.equal(name.previousElementSibling.className, 'chatter-labels-icons')
+	assert.equal(name.previousElementSibling.dataset.chatterLabelsExt, 'test')
+	assert.equal(name.previousElementSibling.dataset.chatterLabelsSite, 'lurkology')
 	assert.equal(name.previousElementSibling.querySelector('.chatter-labels-icon').alt, 'Friend')
+
+	document.documentElement.classList.add('chatter-labels-lurkology-page')
+	integration.destroy()
+	assert.equal(
+		document.documentElement.classList.contains('chatter-labels-lurkology-page'),
+		true,
+		'destroying one copy must not remove another copy’s page class'
+	)
+	document.documentElement.classList.remove('chatter-labels-lurkology-page')
 })

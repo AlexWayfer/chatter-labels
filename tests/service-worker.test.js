@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-test('loads styles and the appropriate page bridge before restarting supported tabs', async () => {
+test('restarts supported tabs with the appropriate page bridge without global CSS injection', async () => {
 	const calls = []
 	let onInstalled
 	let query
@@ -30,10 +30,10 @@ test('loads styles and the appropriate page bridge before restarting supported t
 		scripting: {
 			async insertCSS(options) {
 				calls.push(['css', options])
-				if (options.target.tabId === 1) throw new Error('Discarded tab')
 			},
 			async executeScript(options) {
 				calls.push(['script', options])
+				if (options.target.tabId === 1) throw new Error('Discarded tab')
 			}
 		}
 	}
@@ -41,10 +41,8 @@ test('loads styles and the appropriate page bridge before restarting supported t
 	await onInstalled()
 	assert.deepEqual(query.url, ['https://*.twitch.tv/*', 'https://lurkology.com/*'])
 	assert.deepEqual(calls, [
-		['css', { target: { tabId: 1 }, files: ['styles/content.css'] }],
-		['css', { target: { tabId: 2 }, files: ['styles/content.css'] }],
+		['script', { target: { tabId: 1 }, files: ['scripts/content/loader.js'] }],
 		['script', { target: { tabId: 2 }, files: ['scripts/content/loader.js'] }],
-		['css', { target: { tabId: 3 }, files: ['styles/content.css'] }],
 		['script', { target: { tabId: 3 }, world: 'MAIN', files: ['scripts/content/page/lurkology-user-id.js'] }],
 		['script', { target: { tabId: 3 }, files: ['scripts/content/loader.js'] }]
 	])

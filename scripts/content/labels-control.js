@@ -37,9 +37,13 @@ export class LabelsControl {
 		this.element = cloneTemplate('labels-control')
 		this.#summary = this.element.querySelector('.chatter-labels-summary')
 		this.popup = cloneTemplate('labels-popup')
+		const runtimeId = chrome.runtime.id
 		const trigger = this.element.querySelector('button')
-		const popupId = `chatter-labels-${chrome.runtime.id}-${++nextId}`
+		const popupId = `chatter-labels-${runtimeId}-${++nextId}`
 		const anchorName = `--${popupId}`
+
+		this.element.dataset.chatterLabelsExt = runtimeId
+		this.popup.dataset.chatterLabelsExt = runtimeId
 
 		trigger.setAttribute('popovertarget', popupId)
 		trigger.style.anchorName = anchorName

@@ -55,19 +55,31 @@ for (const site of ['twitch', 'lurkology']) {
 		try {
 			const store = await load(storeId)
 			const unpacked = await load(unpackedId)
+			const styleFor = id => document.head.querySelectorAll(`style[data-chatter-labels-ext="${id}"]`)
 
 			assert.equal(store.active, true, 'starting unpacked must not stop the store copy')
 			assert.equal(unpacked.active, true)
 			assert.equal(legacyActive, true, 'starting either copy must not stop the legacy store version')
+			assert.equal(styleFor(storeId).length, 1)
+			assert.equal(styleFor(unpackedId).length, 1)
+			assert.match(styleFor(storeId)[0].textContent, new RegExp(`\\[data-chatter-labels-ext="${storeId}"\\]`))
+			assert.doesNotMatch(styleFor(storeId)[0].textContent, new RegExp(unpackedId))
+			assert.doesNotMatch(styleFor(storeId)[0].textContent, /\[data-chatter-labels-ext\]/)
+			assert.match(styleFor(unpackedId)[0].textContent, new RegExp(`\\[data-chatter-labels-ext="${unpackedId}"\\]`))
 			const reloadedStore = await load(storeId)
 
 			assert.equal(store.active, false, 'reloading must stop the previous instance of the same copy')
 			assert.equal(reloadedStore.active, true)
 			assert.equal(unpacked.active, true, 'reloading store must not stop unpacked')
+			assert.equal(styleFor(storeId).length, 1, 'reloading must replace only the reloaded copy stylesheet')
+			assert.equal(styleFor(unpackedId).length, 1)
 			window.dispatchEvent(new Event('chatter-labels:teardown'))
 			assert.equal(legacyActive, false)
 			assert.equal(reloadedStore.active, true, 'legacy teardown must not stop another copy')
 			assert.equal(unpacked.active, true)
+			window.dispatchEvent(new Event(`chatter-labels:teardown:${storeId}`))
+			assert.equal(styleFor(storeId).length, 0, 'teardown must remove only the torn-down copy stylesheet')
+			assert.equal(styleFor(unpackedId).length, 1)
 		} finally {
 			window.removeEventListener('chatter-labels:teardown', stopLegacy)
 			for (const event of ['chatter-labels:teardown', `chatter-labels:teardown:${storeId}`, `chatter-labels:teardown:${unpackedId}`]) {

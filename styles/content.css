@@ -1,4 +1,4 @@
-.chatter-labels-control {
+.chatter-labels-control[data-chatter-labels-ext] {
 	margin-top: 4px;
 	max-width: 480px;
 	font-size: var(--font-size-base);
@@ -40,12 +40,12 @@
 	}
 }
 
-.chatter-labels-card {
+.chatter-labels-card[data-chatter-labels-ext] {
 	margin-top: 0;
 	padding: 8px;
 }
 
-.chatter-labels-lurkology {
+.chatter-labels-lurkology[data-chatter-labels-ext] {
 	--font-size-base: 14px;
 	--color-text-base: var(--text);
 	--color-text-alt-2: var(--dim);
@@ -96,14 +96,7 @@
 	}
 }
 
-.chatter-labels-lurkology-page .chatter-labels-icons .chatter-labels-icon {
-	--size: 16px;
-
-	display: inline-block;
-	margin: 0 4px 0 0;
-}
-
-.chatter-labels-popup {
+.chatter-labels-popup[data-chatter-labels-ext] {
 	box-sizing: border-box;
 	position: fixed;
 	inset: auto;
@@ -141,7 +134,7 @@
 	}
 }
 
-.chatter-labels-icons {
+.chatter-labels-icons[data-chatter-labels-ext] {
 	vertical-align: baseline;
 
 	.chatter-labels-icon {
@@ -152,14 +145,21 @@
 		margin: 0 0.3rem 0.2rem 0;
 		vertical-align: middle;
 	}
+
+	&[data-chatter-labels-site="lurkology"] .chatter-labels-icon {
+		--size: 16px;
+
+		display: inline-block;
+		margin: 0 4px 0 0;
+	}
 }
 
 [data-a-target="mod-view-context-bar-contents"] #community-tab-content {
-	[class~="chatter-list-item--compact"]:has(> .chatter-labels-icons) {
+	[class~="chatter-list-item--compact"]:has(> .chatter-labels-icons[data-chatter-labels-ext]) {
 		display: flex;
 		align-items: center;
 
-		> .chatter-labels-icons {
+		> .chatter-labels-icons[data-chatter-labels-ext] {
 			display: flex;
 			flex: none;
 			align-items: center;
@@ -171,7 +171,7 @@
 	}
 }
 
-.chatter-labels {
+.chatter-labels[data-chatter-labels-ext] {
 	display: flex;
 	flex-direction: column;
 	flex: 1;

@@ -3,8 +3,10 @@ import { MainStorage } from '../storage/main.js'
 import { ChatterCard } from './chatter-card.js'
 import { Chat } from './chat.js'
 import { Profile } from './profile.js'
+import { mountContentStyles } from './styles.js'
 
-const teardownEvent = `chatter-labels:teardown:${chrome.runtime.id}`
+const runtimeId = chrome.runtime.id
+const teardownEvent = `chatter-labels:teardown:${runtimeId}`
 
 window.dispatchEvent(new Event(teardownEvent))
 
@@ -15,6 +17,7 @@ window.addEventListener(teardownEvent, () => {
 }, { once: true })
 
 const
+	removeStyles = mountContentStyles(runtimeId),
 	optionsStorage = await OptionsStorage.create(),
 	mainStorage = await MainStorage.create(optionsStorage),
 	chats = await Chat.createAll(mainStorage),
@@ -40,6 +43,7 @@ const refreshChats = () => {
 }
 
 const cleanup = () => {
+	removeStyles()
 	observer.disconnect()
 	document.removeEventListener('chatter-labels:user-id', refreshChats, true)
 	for (const chat of chats) chat.destroy()

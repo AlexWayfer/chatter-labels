@@ -1,8 +1,10 @@
 import { OptionsStorage } from '../storage/options.js'
 import { MainStorage } from '../storage/main.js'
 import { Lurkology } from './lurkology.js'
+import { mountContentStyles } from './styles.js'
 
-const teardownEvent = `chatter-labels:teardown:${chrome.runtime.id}`
+const runtimeId = chrome.runtime.id
+const teardownEvent = `chatter-labels:teardown:${runtimeId}`
 
 window.dispatchEvent(new Event(teardownEvent))
 
@@ -12,11 +14,13 @@ window.addEventListener(teardownEvent, () => {
 	tornDown = true
 }, { once: true })
 
+const removeStyles = mountContentStyles(runtimeId)
 const optionsStorage = await OptionsStorage.create()
 const mainStorage = await MainStorage.create(optionsStorage)
 const integration = await Lurkology.create(mainStorage)
 
 const cleanup = () => {
+	removeStyles()
 	integration.destroy()
 	mainStorage.destroy()
 	optionsStorage.destroy()

@@ -65,10 +65,6 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 	for (const tab of tabs) {
 		try {
-			await chrome.scripting.insertCSS({
-				target: { tabId: tab.id },
-				files: ['styles/content.css']
-			})
 			if (new URL(tab.url).hostname === 'lurkology.com') {
 				await chrome.scripting.executeScript({
 					target: { tabId: tab.id },
