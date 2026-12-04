@@ -24,13 +24,22 @@ const row = (id, name = 'HistoricalName') => `
 
 const resolveUser = event => {
 	const element = event.target
-	const id = element.querySelector('a')?.hash.slice(1)
+	const permalink = element.querySelector('a')
+	const id = permalink?.hash.slice(1)
 
 	delete element.dataset.userId
 	delete element.dataset.username
-	if (id === 'unknown') return
-	element.dataset.userId = id
-	element.dataset.username = element.querySelector('button').textContent
+	if (permalink) {
+		if (id === 'unknown') return
+		element.dataset.userId = id
+		element.dataset.username = element.querySelector('button').textContent
+		return
+	}
+	const name = element.querySelector('span.font-bold')?.textContent
+
+	if (name !== 'AlexWayfer') return
+	element.dataset.userId = '7'
+	element.dataset.username = name
 }
 document.addEventListener('chatter-labels:resolve-lurkology-user', resolveUser)
 
@@ -163,4 +172,33 @@ test('adds and removes labels for an unassigned historical author without guessi
 	await setImmediate()
 	assert.equal(storage.assignments.length, 0)
 	assert.equal(document.querySelector('.chatter-labels-icon'), null)
+})
+
+test('shows labels on open reply thread messages and ignores other dialogs', async () => {
+	const message = (name, text) => `
+		<div class="flex items-start">
+			<span class="tabular-nums">14:25:29</span>
+			<span class="wrap-break-word">
+				<span class="font-bold">${name}</span><span class="font-bold">:</span><span>${text}</span>
+			</span>
+		</div>`
+	const dialog = (title, state, body) => `
+		<div data-dialog-content data-state="${state}">
+			<h2 data-dialog-title>${title}</h2>${body}
+		</div>`
+
+	document.body.innerHTML = dialog('User card', 'open', message('AlexWayfer', 'я')) +
+		dialog('Reply thread', 'closed', message('AlexWayfer', 'я')) +
+		dialog('Reply thread', 'open', message('AlexWayfer', 'я') + message('Kuredo', 'класс'))
+	const { storage } = await setup()
+
+	await storage.set('assignments', [{ user: new User({ id: '7', username: 'AlexWayfer' }), label: storage.labels[0] }])
+	await setImmediate()
+	const openThread = [...document.querySelectorAll('[data-dialog-content]')]
+		.find(dialog => dialog.dataset.state === 'open' && dialog.textContent.includes('Reply thread'))
+	const name = [...openThread.querySelectorAll('span.font-bold')].find(element => element.textContent === 'AlexWayfer')
+
+	assert.equal(document.querySelectorAll('.chatter-labels-icon').length, 1)
+	assert.equal(name.previousElementSibling.className, 'chatter-labels-icons')
+	assert.equal(name.previousElementSibling.querySelector('.chatter-labels-icon').alt, 'Friend')
 })

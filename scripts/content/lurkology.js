@@ -4,8 +4,9 @@ import { LabelsControl } from './labels-control.js'
 import { logger } from '../logger.js'
 
 export class Lurkology {
-	static ROW_SELECTOR = 'span.row-start-3:has(> a[title="Permalink"])'
-	static USERNAME_SELECTOR = 'button.font-bold'
+	static CHAT_ROW_SELECTOR = 'span.row-start-3:has(> a[title="Permalink"])'
+	static THREAD_ROW_SELECTOR = 'div.flex.items-start:has(> span.tabular-nums):has(span.font-bold)'
+	static USERNAME_SELECTOR = 'button.font-bold, span.font-bold:has(+ span.font-bold)'
 
 	#storage
 	#rows = new Map()
@@ -38,8 +39,8 @@ export class Lurkology {
 		}))
 		this.#onUsers = () => this.#refresh()
 		this.#onClick = event => {
-			const author = event.target.closest?.(this.constructor.USERNAME_SELECTOR)
-			const row = author?.closest(this.constructor.ROW_SELECTOR)
+			const author = event.target.closest?.('button.font-bold')
+			const row = author?.closest(this.constructor.CHAT_ROW_SELECTOR)
 
 			if (row) {
 				this.userIdFrom(row)
@@ -65,6 +66,17 @@ export class Lurkology {
 		this.#refresh()
 	}
 
+	#messageRows() {
+		const rows = [...document.querySelectorAll(this.constructor.CHAT_ROW_SELECTOR)]
+
+		for (const dialog of document.querySelectorAll('[data-dialog-content]')) {
+			if (dialog.dataset.state === 'closed') continue
+			if (dialog.querySelector('[data-dialog-title]')?.textContent.trim() !== 'Reply thread') continue
+			rows.push(...dialog.querySelectorAll(this.constructor.THREAD_ROW_SELECTOR))
+		}
+		return rows
+	}
+
 	userIdFrom(row) {
 		row.dispatchEvent(new Event('chatter-labels:resolve-lurkology-user', { bubbles: true }))
 		return row.dataset.userId
@@ -72,7 +84,7 @@ export class Lurkology {
 
 	#refresh(force = false) {
 		if (this.#destroyed) return
-		const rows = new Set(document.querySelectorAll(this.constructor.ROW_SELECTOR))
+		const rows = new Set(this.#messageRows())
 
 		for (const [row] of this.#rows) {
 			if (rows.has(row)) continue
