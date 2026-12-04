@@ -1,12 +1,18 @@
-(() => {
-	if (window.chatterLabelsLurkology) return
-	window.chatterLabelsLurkology = true
+export function mountLurkologyUserIdBridge(runtimeId) {
+	const safeId = String(runtimeId).replace(/[^a-zA-Z0-9_-]/gu, '_')
+	const idAttribute = `data-chatter-labels-user-id-${safeId}`
+	const nameAttribute = `data-chatter-labels-username-${safeId}`
+	const usersEvent = `chatter-labels:lurkology-users:${runtimeId}`
+	const resolveEvent = `chatter-labels:resolve-lurkology-user:${runtimeId}`
+	const teardownEvent = `chatter-labels:teardown:${runtimeId}`
+	const bridgeTeardownEvent = `chatter-labels:bridge-teardown:${runtimeId}`
+
+	document.dispatchEvent(new Event(bridgeTeardownEvent))
 
 	let users = new Map()
 	let sourceMessages = []
 	let threadMessages = null
 	let threadParents = null
-	const originalFetch = window.fetch
 
 	// Lurkology formats a thread timestamp with dayjs as local HH:mm:ss.
 	const clockOf = timestamp => {
@@ -17,7 +23,9 @@
 			.map(part => String(part).padStart(2, '0'))
 			.join(':')
 	}
-	const wordsOf = text => (typeof text === 'string' ? text : '')
+	const wordsOf = text => (typeof text === 'string'
+		? text
+		: '')
 		.normalize('NFC')
 		.toLowerCase()
 		.match(/[\p{L}\p{M}\p{N}_]+/gu) ?? []
@@ -89,7 +97,9 @@
 		const exact = fitting.filter(({ words: candidate }) => candidate.length === words.length &&
 			candidate.every((word, index) => word === words[index]))
 
-		return new Set(exact.map(({ match }) => match.id)).size === 1 ? exact[0].match : null
+		return new Set(exact.map(({ match }) => match.id)).size === 1
+			? exact[0].match
+			: null
 	}
 	const threadUser = element => {
 		const time = element.querySelector(':scope > span.tabular-nums')
@@ -104,39 +114,35 @@
 		return pick(threadMessages.get(`${time.textContent.trim()}\n${username}`), words)
 	}
 
-	window.fetch = async function (...args) {
-		const response = await originalFetch.apply(this, args)
-		const url = new URL(args[0]?.url ?? args[0], location.href)
-
-		if (url.origin !== 'https://bestlogs.lurkology.com' || url.searchParams.get('jsonBasic') !== '1') {
-			return response
-		}
-
-		const originalJSON = response.json
-
-		response.json = async function (...jsonArgs) {
-			const data = await originalJSON.apply(this, jsonArgs)
-
-			if (Array.isArray(data?.messages)) {
-				rememberUsers(data.messages)
-				document.dispatchEvent(new Event('chatter-labels:lurkology-users'))
-			}
-			return data
-		}
-		return response
-	}
-
-	document.addEventListener('chatter-labels:resolve-lurkology-user', event => {
+	const onResolve = event => {
 		const element = event.target
 
 		if (!(element instanceof Element)) return
 		const permalink = element.querySelector('a[title="Permalink"]')
-		const user = permalink ? users.get(new URL(permalink.href).hash.slice(1)) : threadUser(element)
+		const user = permalink
+			? users.get(new URL(permalink.href).hash.slice(1))
+			: threadUser(element)
 
-		delete element.dataset.userId
-		delete element.dataset.username
+		element.removeAttribute(idAttribute)
+		element.removeAttribute(nameAttribute)
 		if (!user) return
-		element.dataset.userId = user.id
-		element.dataset.username = user.username
+		element.setAttribute(idAttribute, user.id)
+		element.setAttribute(nameAttribute, user.username)
+	}
+
+	const unsubscribe = window.__chatterLabelsLurkologyFetch?.subscribe(messages => {
+		rememberUsers(messages)
+		document.dispatchEvent(new Event(usersEvent))
 	})
-})()
+
+	const cleanup = () => {
+		unsubscribe?.()
+		document.removeEventListener(resolveEvent, onResolve)
+		document.removeEventListener(teardownEvent, cleanup)
+		document.removeEventListener(bridgeTeardownEvent, cleanup)
+	}
+
+	document.addEventListener(resolveEvent, onResolve)
+	document.addEventListener(teardownEvent, cleanup)
+	document.addEventListener(bridgeTeardownEvent, cleanup)
+}

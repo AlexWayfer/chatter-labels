@@ -26,22 +26,24 @@ const resolveUser = event => {
 	const element = event.target
 	const permalink = element.querySelector('a')
 	const id = permalink?.hash.slice(1)
+	const idAttr = 'data-chatter-labels-user-id-test'
+	const nameAttr = 'data-chatter-labels-username-test'
 
-	delete element.dataset.userId
-	delete element.dataset.username
+	element.removeAttribute(idAttr)
+	element.removeAttribute(nameAttr)
 	if (permalink) {
 		if (id === 'unknown') return
-		element.dataset.userId = id
-		element.dataset.username = element.querySelector('button').textContent
+		element.setAttribute(idAttr, id)
+		element.setAttribute(nameAttr, element.querySelector('button').textContent)
 		return
 	}
 	const name = element.querySelector('span.font-bold')?.textContent
 
 	if (name !== 'AlexWayfer') return
-	element.dataset.userId = '7'
-	element.dataset.username = name
+	element.setAttribute(idAttr, '7')
+	element.setAttribute(nameAttr, name)
 }
-document.addEventListener('chatter-labels:resolve-lurkology-user', resolveUser)
+document.addEventListener('chatter-labels:resolve-lurkology-user:test', resolveUser)
 
 const setup = async () => {
 	const subscriptions = new Map()
@@ -205,11 +207,13 @@ test('shows labels on open reply thread messages and ignores other dialogs', asy
 	assert.equal(name.previousElementSibling.querySelector('.chatter-labels-icon').alt, 'Friend')
 
 	document.documentElement.classList.add('chatter-labels-lurkology-page')
+	name.closest('div').dataset.userId = 'legacy-owned'
 	integration.destroy()
 	assert.equal(
 		document.documentElement.classList.contains('chatter-labels-lurkology-page'),
 		true,
 		'destroying one copy must not remove another copy’s page class'
 	)
+	assert.equal(name.closest('div').dataset.userId, 'legacy-owned', 'destroying one copy must not clear another copy’s dataset')
 	document.documentElement.classList.remove('chatter-labels-lurkology-page')
 })

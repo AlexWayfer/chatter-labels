@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
+import { mountMessageUserIdBridge } from '../scripts/content/page/message-user-id.js'
 
-const source = await readFile(new URL('../scripts/content/page/message-user-id.js', import.meta.url), 'utf8')
+const mountIn = (window, runtimeId = 'test-ext') => {
+	window.eval(`(${mountMessageUserIdBridge})(${JSON.stringify(runtimeId)})`)
+}
+
+const resolveIn = (window, element, runtimeId = 'test-ext') => {
+	const attr = `data-chatter-labels-user-id-${runtimeId}`
+
+	element.dispatchEvent(new window.Event(`chatter-labels:resolve-user-id:${runtimeId}`))
+	const value = element.getAttribute(attr) ?? undefined
+
+	element.removeAttribute(attr)
+	return value
+}
 
 test('resolves chat authors through React ancestors and skips the AutoMod user', () => {
 	const { window } = new JSDOM('', { runScripts: 'outside-only' })
 
 	try {
-		window.eval(source)
+		mountIn(window)
 		const element = window.document.createElement('div')
 
 		element.__reactFiber$test = {
@@ -20,8 +32,8 @@ test('resolves chat authors through React ancestors and skips the AutoMod user',
 			}
 		}
 		window.document.body.append(element)
-		element.dispatchEvent(new window.Event('chatter-labels:resolve-user-id'))
-		assert.equal(element.dataset.userId, '42')
+		assert.equal(resolveIn(window, element), '42')
+		assert.equal(element.dataset.userId, undefined)
 	} finally {
 		window.close()
 	}
@@ -42,14 +54,13 @@ for (const [className, props, expected] of [
 		const { window } = new JSDOM('', { runScripts: 'outside-only' })
 
 		try {
-			window.eval(source)
+			mountIn(window)
 			const element = window.document.createElement('div')
 
 			element.className = className
 			element.__reactFiber$test = { memoizedProps: props }
 			window.document.body.append(element)
-			element.dispatchEvent(new window.Event('chatter-labels:resolve-user-id'))
-			assert.equal(element.dataset.userId, expected)
+			assert.equal(resolveIn(window, element), expected)
 		} finally {
 			window.close()
 		}
@@ -60,7 +71,7 @@ test('resolves FFZ message replacements through the participant map on a React a
 	const { window } = new JSDOM('', { runScripts: 'outside-only' })
 
 	try {
-		window.eval(source)
+		mountIn(window)
 		window.document.body.innerHTML = '<div><div class="thread-message__message"><span class="thread-message__message--user-name">名前</span></div></div>'
 		const parent = window.document.body.firstElementChild
 
@@ -74,8 +85,7 @@ test('resolves FFZ message replacements through the participant map on a React a
 		}
 		const message = parent.firstElementChild
 
-		message.dispatchEvent(new window.Event('chatter-labels:resolve-user-id'))
-		assert.equal(message.dataset.userId, 'peer')
+		assert.equal(resolveIn(window, message), 'peer')
 	} finally {
 		window.close()
 	}
@@ -85,25 +95,47 @@ test('reads committed React props and clears stale IDs when a whisper row is reu
 	const { window } = new JSDOM('', { runScripts: 'outside-only' })
 
 	try {
-		window.eval(source)
+		mountIn(window)
 		const element = window.document.createElement('div')
 		const oldRoot = { stateNode: {} }
 		const currentRoot = { stateNode: oldRoot.stateNode }
 
 		oldRoot.stateNode.current = currentRoot
 		element.className = 'whispers-list-item'
-		element.dataset.userId = 'old'
+		element.dataset.userId = 'legacy-owned'
 		element.__reactFiber$test = {
 			memoizedProps: { user: { id: 'old' } },
 			return: oldRoot,
 			alternate: { memoizedProps: { user: { id: 'new' } }, return: currentRoot }
 		}
 		window.document.body.append(element)
-		element.dispatchEvent(new window.Event('chatter-labels:resolve-user-id'))
-		assert.equal(element.dataset.userId, 'new')
+		assert.equal(resolveIn(window, element), 'new')
+		assert.equal(element.dataset.userId, 'legacy-owned', 'must not overwrite legacy dataset.userId')
 		element.__reactFiber$test.alternate.memoizedProps = {}
-		element.dispatchEvent(new window.Event('chatter-labels:resolve-user-id'))
-		assert.equal(element.dataset.userId, undefined)
+		assert.equal(resolveIn(window, element), undefined)
+		assert.equal(element.dataset.userId, 'legacy-owned')
+	} finally {
+		window.close()
+	}
+})
+
+test('isolates multiple copies alongside a legacy global MessageUserId declaration and cleans up on teardown', () => {
+	const { window } = new JSDOM('', { runScripts: 'outside-only' })
+
+	try {
+		window.eval('class MessageUserId {}')
+		mountIn(window, 'first-copy')
+		mountIn(window, 'first-copy')
+		mountIn(window, 'second-copy')
+		const element = window.document.createElement('div')
+
+		element.__reactFiber$test = { memoizedProps: { message: { user: { login: 'author', id: '77' } } } }
+		window.document.body.append(element)
+		assert.equal(resolveIn(window, element, 'first-copy'), '77')
+		assert.equal(resolveIn(window, element, 'second-copy'), '77')
+		window.document.dispatchEvent(new window.Event('chatter-labels:teardown:first-copy'))
+		assert.equal(resolveIn(window, element, 'first-copy'), undefined)
+		assert.equal(resolveIn(window, element, 'second-copy'), '77')
 	} finally {
 		window.close()
 	}

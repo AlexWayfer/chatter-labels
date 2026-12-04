@@ -72,6 +72,7 @@ export class Chat {
 	#kind
 	#messages = new Set()
 	#messagesByElement = new WeakMap()
+	#resolvedUserIds = new WeakMap()
 	#containers = new Map()
 	#communityIds = new Map()
 	#communityLogins = new Set()
@@ -106,12 +107,30 @@ export class Chat {
 				element.querySelector(':scope > [id]') ??
 				element
 
-		if (target.dataset.userId && !this.#kind.resolveUserEachRender) return target.dataset.userId
+		if (!this.#kind.resolveUserEachRender && this.#resolvedUserIds.has(target)) {
+			return this.#resolvedUserIds.get(target)
+		}
 
-		target.dispatchEvent(new Event('chatter-labels:resolve-user-id'))
+		const runtimeId = chrome.runtime.id
+		const safeId = String(runtimeId).replace(/[^a-zA-Z0-9_-]/gu, '_')
+		const attribute = `data-chatter-labels-user-id-${safeId}`
 
-		if (!this.#kind.usernameSelector) return target.dataset.userId
-		return target.dataset.userId ?? element.closest(ChatterCard.CARD_SELECTOR)?.dataset.userId
+		target.dispatchEvent(new Event(`chatter-labels:resolve-user-id:${runtimeId}`))
+		const resolved = target.getAttribute(attribute)
+
+		target.removeAttribute(attribute)
+		if (resolved !== null) {
+			if (!this.#kind.resolveUserEachRender) this.#resolvedUserIds.set(target, resolved)
+			return resolved
+		}
+		if (this.#kind.resolveUserEachRender) return undefined
+		const fallback = target.dataset.userId ??
+			(this.#kind.usernameSelector
+				? element.closest(ChatterCard.CARD_SELECTOR)?.dataset.userId
+				: undefined)
+
+		if (fallback) this.#resolvedUserIds.set(target, fallback)
+		return fallback
 	}
 
 	#communityUserId(element) {

@@ -18,6 +18,8 @@ export class Lurkology {
 	#card
 	#control
 	#request
+	#runtimeId = chrome.runtime.id
+	#usersEvent = `chatter-labels:lurkology-users:${this.#runtimeId}`
 	#destroyed = false
 
 	kind = { usernameSelector: Lurkology.USERNAME_SELECTOR, site: 'lurkology' }
@@ -42,9 +44,10 @@ export class Lurkology {
 			const row = author?.closest(this.constructor.CHAT_ROW_SELECTOR)
 
 			if (row) {
-				this.userIdFrom(row)
-				this.#selectedUser = row.dataset.userId
-					? new User({ id: row.dataset.userId, username: row.dataset.username })
+				const resolved = this.#resolveUser(row)
+
+				this.#selectedUser = resolved
+					? new User(resolved)
 					: null
 				this.#clearCard()
 			} else if (!event.target.closest?.('[data-dialog-content], .chatter-labels-popup')) {
@@ -53,7 +56,7 @@ export class Lurkology {
 			}
 		}
 		document.addEventListener('click', this.#onClick, true)
-		document.addEventListener('chatter-labels:lurkology-users', this.#onUsers)
+		document.addEventListener(this.#usersEvent, this.#onUsers)
 		this.#observer = new MutationObserver(() => this.#refresh())
 		this.#observer.observe(document.body, {
 			childList: true,
@@ -76,9 +79,24 @@ export class Lurkology {
 		return rows
 	}
 
+	#resolveUser(row) {
+		const safeId = String(this.#runtimeId).replace(/[^a-zA-Z0-9_-]/gu, '_')
+		const idAttribute = `data-chatter-labels-user-id-${safeId}`
+		const nameAttribute = `data-chatter-labels-username-${safeId}`
+
+		row.dispatchEvent(new Event(`chatter-labels:resolve-lurkology-user:${this.#runtimeId}`, { bubbles: true }))
+		const id = row.getAttribute(idAttribute)
+		const username = row.getAttribute(nameAttribute) ?? undefined
+
+		row.removeAttribute(idAttribute)
+		row.removeAttribute(nameAttribute)
+		return id
+			? { id, username }
+			: null
+	}
+
 	userIdFrom(row) {
-		row.dispatchEvent(new Event('chatter-labels:resolve-lurkology-user', { bubbles: true }))
-		return row.dataset.userId
+		return this.#resolveUser(row)?.id
 	}
 
 	#refresh(force = false) {
@@ -148,12 +166,10 @@ export class Lurkology {
 		this.#destroyed = true
 		this.#observer.disconnect()
 		document.removeEventListener('click', this.#onClick, true)
-		document.removeEventListener('chatter-labels:lurkology-users', this.#onUsers)
+		document.removeEventListener(this.#usersEvent, this.#onUsers)
 		for (const unsubscribe of this.#subscriptions) unsubscribe()
 		for (const row of this.#rows.keys()) {
 			row.querySelectorAll(ChatMessage.ICONS_SELECTOR).forEach(icons => icons.remove())
-			delete row.dataset.userId
-			delete row.dataset.username
 		}
 		this.#rows.clear()
 		this.#clearCard()

@@ -5,10 +5,13 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
+import { mountMessageUserIdBridge } from '../scripts/content/page/message-user-id.js'
 
 const { window } = new JSDOM('', { runScripts: 'outside-only' })
 
-window.eval(await readFile(new URL('../scripts/content/page/message-user-id.js', import.meta.url), 'utf8'))
+for (const id of ['first-extension', 'second-extension']) {
+	window.eval(`(${mountMessageUserIdBridge})(${JSON.stringify(id)})`)
+}
 for (const name of ['document', 'Node', 'Element', 'Event', 'DOMParser']) globalThis[name] = window[name]
 globalThis.chrome = { runtime: { getURL: path => new URL(`../${path}`, import.meta.url) } }
 const originalFetch = globalThis.fetch

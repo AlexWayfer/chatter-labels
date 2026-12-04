@@ -3,10 +3,11 @@ import { readFile } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
 import { beforeEach, afterEach, mock, test } from 'node:test'
 import { JSDOM } from 'jsdom'
+import { mountMessageUserIdBridge } from '../scripts/content/page/message-user-id.js'
 
 const { window } = new JSDOM('', { runScripts: 'outside-only' })
 
-window.eval(await readFile(new URL('../scripts/content/page/message-user-id.js', import.meta.url), 'utf8'))
+window.eval(`(${mountMessageUserIdBridge})("test-extension")`)
 
 for (const name of ['document', 'Node', 'Element', 'Event', 'MutationObserver', 'DOMParser']) {
 	globalThis[name] = window[name]
@@ -405,26 +406,31 @@ test('clears event IDs when props disappear and rejects conflicting tokens or un
 	const button = wrapper.querySelector('button')
 	const fiber = button.__reactFiber$test
 
-	assert.equal(button.dataset.userId, '1')
+	const activityChat = chats.find(chat => chat.kind.name === 'activity-feed')
+
+	assert.equal(activityChat.userIdFrom(button), '1')
+	assert.equal(wrapper.querySelectorAll('.chatter-labels-icon').length, 1)
+	assert.equal(button.dataset.userId, undefined)
 	fiber.return = { memoizedProps: {
 		user: { id: '1' }, activity: { title: { fragments: [{ token }] } }
 	} }
 	fiber.memoizedProps.activity = {}
 	for (const chat of chats) chat.refresh()
-	assert.equal(button.dataset.userId, undefined)
+	assert.equal(activityChat.userIdFrom(button), undefined)
 	assert.equal(wrapper.querySelector('.chatter-labels-icons'), null)
 	fiber.memoizedProps.activity = null
 	for (const chat of chats) chat.refresh()
-	assert.equal(button.dataset.userId, undefined)
+	assert.equal(activityChat.userIdFrom(button), undefined)
 	fiber.memoizedProps.activity = { title: { fragments: [
 		{ token }, { token: { ...token, userID: '2' } }
 	] } }
 	for (const chat of chats) chat.refresh()
-	assert.equal(button.dataset.userId, undefined)
+	assert.equal(activityChat.userIdFrom(button), undefined)
 	assert.equal(wrapper.querySelector('.chatter-labels-icons'), null)
 	fiber.memoizedProps.activity = { title: { fragments: [null, { token }, { token }] } }
 	for (const chat of chats) chat.refresh()
-	assert.equal(button.dataset.userId, '1')
+	assert.equal(activityChat.userIdFrom(button), '1')
+	assert.equal(wrapper.querySelectorAll('.chatter-labels-icon').length, 1)
 })
 
 test('labels the whisper header and each message author independently', async () => {

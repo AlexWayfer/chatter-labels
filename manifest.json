@@ -23,13 +23,7 @@
 	"content_scripts": [
 		{
 			"matches": ["https://lurkology.com/*"],
-			"js": ["scripts/content/page/lurkology-user-id.js"],
-			"run_at": "document_start",
-			"world": "MAIN"
-		},
-		{
-			"matches": ["https://*.twitch.tv/*"],
-			"js": ["scripts/content/page/message-user-id.js"],
+			"js": ["scripts/content/page/lurkology-fetch.js"],
 			"run_at": "document_start",
 			"world": "MAIN"
 		},

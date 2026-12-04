@@ -3,6 +3,7 @@ import { MainStorage } from '../storage/main.js'
 import { ChatterCard } from './chatter-card.js'
 import { Chat } from './chat.js'
 import { Profile } from './profile.js'
+import { injectPageBridge } from './bridge.js'
 import { mountContentStyles } from './styles.js'
 
 const runtimeId = chrome.runtime.id
@@ -18,7 +19,10 @@ window.addEventListener(teardownEvent, () => {
 
 const
 	removeStyles = mountContentStyles(runtimeId),
-	optionsStorage = await OptionsStorage.create(),
+	[removeBridge, optionsStorage] = await Promise.all([
+		injectPageBridge('twitch', runtimeId),
+		OptionsStorage.create()
+	]),
 	mainStorage = await MainStorage.create(optionsStorage),
 	chats = await Chat.createAll(mainStorage),
 	profile = new Profile(mainStorage)
@@ -43,6 +47,7 @@ const refreshChats = () => {
 }
 
 const cleanup = () => {
+	removeBridge()
 	removeStyles()
 	observer.disconnect()
 	document.removeEventListener('chatter-labels:user-id', refreshChats, true)

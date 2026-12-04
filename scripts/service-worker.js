@@ -1,3 +1,5 @@
+import { mountLurkologyUserIdBridge } from './content/page/lurkology-user-id.js'
+import { mountMessageUserIdBridge } from './content/page/message-user-id.js'
 import { LabelCheckRunner } from './label-checks/runner.js'
 import { getUserScriptsStatus, userScriptsSettingsUrl } from './label-checks/user-scripts.js'
 import { MainStorage } from './storage/main.js'
@@ -18,6 +20,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 	}
 	if (message.type === 'cancel-label-check') {
 		Promise.resolve(checks).then(runner => runner?.cancel(message, sender))
+			.then(() => sendResponse({ ok: true }), error => sendResponse({ ok: false, error: error.message }))
+		return true
+	}
+	if (message.type === 'inject-page-bridge') {
+		if (sender.id !== chrome.runtime.id || !sender.tab?.id) return
+		const func = message.site === 'lurkology'
+			? mountLurkologyUserIdBridge
+			: message.site === 'twitch'
+				? mountMessageUserIdBridge
+				: null
+
+		if (!func) {
+			sendResponse({ ok: false, error: 'Unsupported page bridge.' })
+			return
+		}
+		const target = sender.frameId == null
+			? { tabId: sender.tab.id }
+			: { tabId: sender.tab.id, frameIds: [sender.frameId] }
+
+		chrome.scripting.executeScript({
+			target,
+			world: 'MAIN',
+			func,
+			args: [chrome.runtime.id]
+		})
 			.then(() => sendResponse({ ok: true }), error => sendResponse({ ok: false, error: error.message }))
 		return true
 	}
@@ -69,7 +96,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 				await chrome.scripting.executeScript({
 					target: { tabId: tab.id },
 					world: 'MAIN',
-					files: ['scripts/content/page/lurkology-user-id.js']
+					files: ['scripts/content/page/lurkology-fetch.js']
 				})
 			}
 			await chrome.scripting.executeScript({
