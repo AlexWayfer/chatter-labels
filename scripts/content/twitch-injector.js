@@ -24,7 +24,7 @@ const
 		OptionsStorage.create()
 	]),
 	mainStorage = await MainStorage.create(optionsStorage),
-	chats = await Chat.createAll(mainStorage),
+	chats = await Chat.createAll(mainStorage, optionsStorage),
 	profile = new Profile(mainStorage)
 
 const observer = new MutationObserver(mutations => {

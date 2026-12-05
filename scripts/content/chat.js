@@ -1,7 +1,18 @@
 import { logger } from '../logger.js'
+import {
+	DEFAULT_BADGE_LIMIT,
+	DEFAULT_BADGE_ORDER,
+	badgeLimitFromStored,
+	badgeOrderFromStored
+} from '../models/badge-collapse.js'
 import { TwitchAPI } from '../twitch/api.js'
 import { ChatMessage } from './chat-message.js'
 import { ChatterCard } from './chatter-card.js'
+
+const isIconsNode = node => {
+	return node.nodeType === Node.ELEMENT_NODE &&
+		(node.matches('.chatter-labels-icons') || Boolean(node.closest('.chatter-labels-icons')))
+}
 
 export class Chat {
 	static KINDS = [
@@ -58,18 +69,28 @@ export class Chat {
 		}
 	]
 
-	static async createAll(mainStorage) {
-		const
-			labels = await mainStorage.get('labels'),
-			assignments = await mainStorage.get('assignments')
+	static async createAll(mainStorage, optionsStorage = null) {
+		const [labels, assignments, badgeLimit, badgeOrder] = await Promise.all([
+			mainStorage.get('labels'),
+			mainStorage.get('assignments'),
+			optionsStorage?.get('badgeLimit') ?? DEFAULT_BADGE_LIMIT,
+			optionsStorage?.get('badgeOrder') ?? DEFAULT_BADGE_ORDER
+		])
 
-		return this.KINDS.map(kind => new this(mainStorage, labels, assignments, kind))
+		return this.KINDS.map(
+			kind => new this(mainStorage, labels, assignments, kind, optionsStorage, badgeLimit, badgeOrder)
+		)
 	}
 
 	#mainStorage
+	#optionsStorage
 	#labels
 	#assignments
 	#kind
+	#badgeLimit
+	#badgeOrder
+	#labelRank
+	#subscriptions = []
 	#messages = new Set()
 	#messagesByElement = new WeakMap()
 	#resolvedUserIds = new WeakMap()
@@ -77,11 +98,23 @@ export class Chat {
 	#communityIds = new Map()
 	#communityLogins = new Set()
 
-	constructor(mainStorage, labels, assignments, kind) {
+	constructor(
+		mainStorage,
+		labels,
+		assignments,
+		kind,
+		optionsStorage = null,
+		badgeLimit = DEFAULT_BADGE_LIMIT,
+		badgeOrder = DEFAULT_BADGE_ORDER
+	) {
 		this.#mainStorage = mainStorage
+		this.#optionsStorage = optionsStorage
 		this.#labels = labels
 		this.#assignments = assignments
 		this.#kind = kind
+		this.#badgeLimit = badgeLimitFromStored(badgeLimit)
+		this.#badgeOrder = badgeOrderFromStored(badgeOrder)
+		this.#labelRank = new Map(labels.map((label, index) => [String(label.id), index]))
 
 		this.#subscribe()
 	}
@@ -96,6 +129,33 @@ export class Chat {
 
 	get kind() {
 		return this.#kind
+	}
+
+	get badgeCollapse() {
+		return {
+			limit: this.#badgeLimit,
+			order: this.#badgeOrder,
+			labelRank: this.#labelRank
+		}
+	}
+
+	badgeInfoFrom(element) {
+		const runtimeId = chrome.runtime.id
+		const safeId = String(runtimeId).replace(/[^a-zA-Z0-9_-]/gu, '_')
+		const setIdAttribute = `data-chatter-labels-badge-${safeId}`
+		const titleAttribute = `data-chatter-labels-badge-title-${safeId}`
+
+		element.dispatchEvent(new Event(`chatter-labels:resolve-badge:${runtimeId}`))
+		const setId = element.getAttribute(setIdAttribute) ?? undefined
+		const title = element.getAttribute(titleAttribute) ?? undefined
+
+		element.removeAttribute(setIdAttribute)
+		element.removeAttribute(titleAttribute)
+		return setId || title ? { setId, title } : undefined
+	}
+
+	badgeSetIdFrom(element) {
+		return this.badgeInfoFrom(element)?.setId
 	}
 
 	userIdFrom(element) {
@@ -197,18 +257,34 @@ export class Chat {
 
 		const observer = new MutationObserver(mutations => {
 			for (const mutation of mutations) {
-				if (mutation.type !== 'childList') this.#createMessagesIfNeeded(mutation.target)
-				else if (this.#kind.name === 'community' && !mutation.addedNodes.length &&
+				if (mutation.target.nodeType === Node.ELEMENT_NODE &&
+					mutation.target.closest('.chatter-labels-icons')) {
+					continue
+				}
+				if (mutation.type !== 'childList') {
+					this.#createMessagesIfNeeded(mutation.target)
+					continue
+				}
+				if (this.#kind.name === 'community' && !mutation.addedNodes.length &&
 					mutation.target.closest(this.#kind.messageSelector)) {
 					this.#createMessagesIfNeeded(mutation.target)
 				}
 
 				for (const addedNode of mutation.addedNodes) {
-					this.#createMessagesIfNeeded(addedNode)
+					if (!isIconsNode(addedNode)) this.#createMessagesIfNeeded(addedNode)
 				}
 
+				let removedInsideMessage = false
+
 				for (const removedNode of mutation.removedNodes) {
+					if (isIconsNode(removedNode)) continue
 					this.#forgetMessagesIn(removedNode)
+					removedInsideMessage = true
+				}
+
+				if (removedInsideMessage && mutation.target.nodeType === Node.ELEMENT_NODE &&
+					mutation.target.closest(this.#kind.messageSelector)) {
+					this.#createMessagesIfNeeded(mutation.target)
 				}
 			}
 		})
@@ -235,6 +311,8 @@ export class Chat {
 	}
 
 	destroy() {
+		for (const unsubscribe of this.#subscriptions) unsubscribe?.()
+		this.#subscriptions = []
 		for (const container of [...this.#containers.keys()]) this.#unwatchContainer(container)
 	}
 
@@ -242,7 +320,7 @@ export class Chat {
 		if (node.nodeType === Node.TEXT_NODE && this.#kind.resolveUserEachRender) {
 			node = node.parentElement
 		}
-		if (node.nodeType !== Node.ELEMENT_NODE) return
+		if (!node || node.nodeType !== Node.ELEMENT_NODE) return
 
 		const messages = this.#messageElementsIn(node)
 		const closest = node.closest(this.#kind.messageSelector)
@@ -253,10 +331,7 @@ export class Chat {
 			const existing = this.#messagesByElement.get(element)
 
 			if (existing) {
-				if (this.#kind.resolveUserEachRender &&
-					!node.closest('.chatter-labels-icons')) {
-					existing.render()
-				}
+				if (!isIconsNode(node)) existing.render()
 				continue
 			}
 			if (this.#kind.usernameSelector && !element.querySelector(this.#kind.usernameSelector)) continue
@@ -289,15 +364,30 @@ export class Chat {
 	}
 
 	#subscribe() {
-		this.#mainStorage.subscribe('labels', labels => {
-			this.#labels = labels
-			this.refresh()
-		})
+		this.#subscriptions.push(
+			this.#mainStorage.subscribe('labels', labels => {
+				this.#labels = labels
+				this.#labelRank = new Map(labels.map((label, index) => [String(label.id), index]))
+				this.refresh()
+			}),
+			this.#mainStorage.subscribe('assignments', assignments => {
+				this.#assignments = assignments
+				this.refresh()
+			})
+		)
 
-		this.#mainStorage.subscribe('assignments', assignments => {
-			this.#assignments = assignments
-			this.refresh()
-		})
+		if (this.#optionsStorage) {
+			this.#subscriptions.push(
+				this.#optionsStorage.subscribe('badgeLimit', badgeLimit => {
+					this.#badgeLimit = badgeLimitFromStored(badgeLimit)
+					this.refresh()
+				}),
+				this.#optionsStorage.subscribe('badgeOrder', badgeOrder => {
+					this.#badgeOrder = badgeOrderFromStored(badgeOrder)
+					this.refresh()
+				})
+			)
+		}
 	}
 
 	refresh() {

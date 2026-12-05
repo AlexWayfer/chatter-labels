@@ -1,3 +1,9 @@
+import {
+	DEFAULT_BADGE_LIMIT,
+	DEFAULT_BADGE_ORDER,
+	badgeLimitFromStored,
+	badgeOrderFromStored
+} from '../models/badge-collapse.js'
 import { User } from '../models/user.js'
 import { ChatMessage } from './chat-message.js'
 import { LabelsControl } from './labels-control.js'
@@ -9,6 +15,9 @@ export class Lurkology {
 	static USERNAME_SELECTOR = 'button.font-bold, span.font-bold:has(+ span.font-bold)'
 
 	#storage
+	#badgeLimit
+	#badgeOrder
+	#labelRank
 	#rows = new Map()
 	#subscriptions = []
 	#observer
@@ -24,20 +33,54 @@ export class Lurkology {
 
 	kind = { usernameSelector: Lurkology.USERNAME_SELECTOR, site: 'lurkology' }
 
-	static async create(storage) {
-		const [labels, assignments] = await Promise.all([storage.get('labels'), storage.get('assignments')])
+	static async create(storage, optionsStorage = null) {
+		const [labels, assignments, badgeLimit, badgeOrder] = await Promise.all([
+			storage.get('labels'),
+			storage.get('assignments'),
+			optionsStorage?.get('badgeLimit') ?? DEFAULT_BADGE_LIMIT,
+			optionsStorage?.get('badgeOrder') ?? DEFAULT_BADGE_ORDER
+		])
 
-		return new this(storage, labels, assignments)
+		return new this(storage, labels, assignments, optionsStorage, badgeLimit, badgeOrder)
 	}
 
-	constructor(storage, labels, assignments) {
+	constructor(
+		storage,
+		labels,
+		assignments,
+		optionsStorage = null,
+		badgeLimit = DEFAULT_BADGE_LIMIT,
+		badgeOrder = DEFAULT_BADGE_ORDER
+	) {
 		this.#storage = storage
 		this.labels = labels
 		this.assignments = assignments
-		this.#subscriptions = ['labels', 'assignments'].map(key => storage.subscribe(key, value => {
-			this[key] = value
-			this.#refresh(true)
-		}))
+		this.#badgeLimit = badgeLimitFromStored(badgeLimit)
+		this.#badgeOrder = badgeOrderFromStored(badgeOrder)
+		this.#labelRank = new Map(labels.map((label, index) => [String(label.id), index]))
+		this.#subscriptions = [
+			storage.subscribe('labels', value => {
+				this.labels = value
+				this.#labelRank = new Map(value.map((label, index) => [String(label.id), index]))
+				this.#refresh(true)
+			}),
+			storage.subscribe('assignments', value => {
+				this.assignments = value
+				this.#refresh(true)
+			})
+		]
+		if (optionsStorage) {
+			this.#subscriptions.push(
+				optionsStorage.subscribe('badgeLimit', value => {
+					this.#badgeLimit = badgeLimitFromStored(value)
+					this.#refresh(true)
+				}),
+				optionsStorage.subscribe('badgeOrder', value => {
+					this.#badgeOrder = badgeOrderFromStored(value)
+					this.#refresh(true)
+				})
+			)
+		}
 		this.#onUsers = () => this.#refresh()
 		this.#onClick = event => {
 			const author = event.target.closest?.('button.font-bold')
@@ -95,6 +138,14 @@ export class Lurkology {
 			: null
 	}
 
+	get badgeCollapse() {
+		return {
+			limit: this.#badgeLimit,
+			order: this.#badgeOrder,
+			labelRank: this.#labelRank
+		}
+	}
+
 	userIdFrom(row) {
 		return this.#resolveUser(row)?.id
 	}
@@ -102,24 +153,34 @@ export class Lurkology {
 	#refresh(force = false) {
 		if (this.#destroyed) return
 		const rows = new Set(this.#messageRows())
+		const iconsSelector = ChatMessage.iconsSelectorFor(this.#runtimeId)
 
-		for (const [row] of this.#rows) {
+		for (const [row, entry] of this.#rows) {
 			if (rows.has(row)) continue
-			row.querySelectorAll(ChatMessage.ICONS_SELECTOR).forEach(icons => icons.remove())
+			entry.message.destroy()
+			row.querySelectorAll(iconsSelector).forEach(icons => icons.remove())
 			this.#rows.delete(row)
 		}
 		for (const row of rows) {
 			const author = row.querySelector(this.constructor.USERNAME_SELECTOR)
 			const id = this.userIdFrom(row)
 			const previous = this.#rows.get(row)
-			const icons = row.querySelector(ChatMessage.ICONS_SELECTOR)
+			const icons = row.querySelector(iconsSelector)
+			const badgeCount = row.querySelectorAll('img:not(.chatter-labels-icon)').length
 
 			if (!force && previous?.id === id && previous?.author === author &&
+				previous?.badgeCount === badgeCount &&
 				previous?.hasIcons === !!icons && (!icons || icons.nextElementSibling === author)) continue
 			const message = previous?.message ?? new ChatMessage(row, this)
 
 			if (previous) message.render()
-			this.#rows.set(row, { id, author, message, hasIcons: !!row.querySelector(ChatMessage.ICONS_SELECTOR) })
+			this.#rows.set(row, {
+				id,
+				author,
+				badgeCount,
+				message,
+				hasIcons: !!row.querySelector(iconsSelector)
+			})
 		}
 		this.#refreshCard()
 	}
@@ -167,9 +228,12 @@ export class Lurkology {
 		this.#observer.disconnect()
 		document.removeEventListener('click', this.#onClick, true)
 		document.removeEventListener(this.#usersEvent, this.#onUsers)
-		for (const unsubscribe of this.#subscriptions) unsubscribe()
-		for (const row of this.#rows.keys()) {
-			row.querySelectorAll(ChatMessage.ICONS_SELECTOR).forEach(icons => icons.remove())
+		for (const unsubscribe of this.#subscriptions) unsubscribe?.()
+		const iconsSelector = ChatMessage.iconsSelectorFor(this.#runtimeId)
+
+		for (const [row, entry] of this.#rows) {
+			entry.message.destroy()
+			row.querySelectorAll(iconsSelector).forEach(icons => icons.remove())
 		}
 		this.#rows.clear()
 		this.#clearCard()

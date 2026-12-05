@@ -105,3 +105,60 @@ for (const [name, html, props] of [
 		}
 	})
 }
+
+test('two copies collapse chat badges and labels independently without observer loops', async () => {
+	const observers = []
+	let deliveries = 0
+	let stoppedLoop = false
+
+	globalThis.MutationObserver = class extends window.MutationObserver {
+		constructor(callback) {
+			super((mutations, observer) => {
+				if (++deliveries > 8) {
+					stoppedLoop = true
+					for (const active of observers) active.disconnect()
+					return
+				}
+				callback(mutations, observer)
+			})
+			observers.push(this)
+		}
+	}
+
+	document.body.innerHTML = `
+		<div class="chat-scrollable-area__message-container">
+			<div class="chat-line__message" data-user-id="1">
+				<span class="chat-line__message--badges">
+					<span class="ffz-badge" data-provider="twitch" data-badge="moderator" title="Moderator"></span>
+					<span class="ffz-badge" data-provider="twitch" data-badge="subscriber" title="Subscriber"></span>
+				</span>
+				<span class="chat-line__username" role="button">One</span>
+			</div>
+		</div>
+	`
+	const labels = ['a', 'b', 'c'].map(id => ({ id, enabled: true, name: id.toUpperCase(), icon: `https://example.com/${id}.png` }))
+	const assignments = labels.map(label => ({ user: { id: '1' }, label: { id: label.id } }))
+	const kind = copies[0].Chat.KINDS.find(entry => entry.name === 'live')
+	const activeChats = []
+
+	try {
+		for (const { Chat } of copies) {
+			const chat = new Chat({ subscribe() {} }, labels, assignments, kind)
+
+			activeChats.push(chat)
+			chat.attachIfNeeded(document.body)
+		}
+		await setImmediate()
+		assert.equal(stoppedLoop, false, 'copies must not react in a loop when collapsing badges')
+		for (const id of ['first-extension', 'second-extension']) {
+			assert.equal(document.querySelectorAll(`[data-chatter-labels-ext="${id}"] .chatter-labels-icon`).length, 1)
+			assert.equal(document.querySelector(`[data-chatter-labels-ext="${id}"] .chatter-labels-more`)?.textContent, '+3')
+		}
+		activeChats[0].destroy()
+		assert.equal(document.querySelector('[data-chatter-labels-hidden-first-extension]'), null)
+		assert.notEqual(document.querySelector('[data-chatter-labels-hidden-second-extension]'), null)
+	} finally {
+		for (const chat of activeChats) chat.destroy()
+		document.body.replaceChildren()
+	}
+})

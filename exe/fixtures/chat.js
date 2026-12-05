@@ -35,6 +35,6 @@ for (const message of fixture.messages) {
 
 const options = await OptionsStorage.create()
 const storage = await MainStorage.create(options)
-const chats = await Chat.createAll(storage)
+const chats = await Chat.createAll(storage, options)
 
 for (const chat of chats) chat.attachIfNeeded(container)

@@ -516,3 +516,203 @@ test('labels the regular whispers inbox and multiple floating dialogs independen
 	assert.equal(dialogs[0].querySelectorAll('.thread-message__message img').length, 1)
 	assert.equal(dialogs[1].querySelector('.chatter-labels-icons'), null)
 })
+
+test('collapses Twitch, FFZ, and async third-party badges with labels, expands inline on +N, and updates live', async () => {
+	for (const chat of chats) chat.destroy()
+
+	const optionCallbacks = new Map()
+	const optionsStorage = {
+		badgeLimit: 3,
+		badgeOrder: ['Role', 'Prediction', 'Label', 'Subscription', 'OtherTwitch', 'ThirdParty'],
+		get(key) {
+			return this[key]
+		},
+		subscribe(key, callback) {
+			if (!optionCallbacks.has(key)) optionCallbacks.set(key, [])
+			optionCallbacks.get(key).push(callback)
+			return () => {}
+		}
+	}
+
+	storage.labels = [
+		{ id: 'bot', enabled: true, name: 'Bot', icon: 'https://example.com/bot.png' },
+		{ id: 'friend', enabled: true, name: 'Friend', icon: 'https://example.com/friend.png' },
+		{ id: 'vip-note', enabled: true, name: 'Regular', icon: 'https://example.com/reg.png' }
+	]
+	storage.assignments = [
+		{ user: { id: '1' }, label: { id: 'bot' }, comment: 'Auto responder' },
+		{ user: { id: '1' }, label: { id: 'friend' }, comment: 'Known mod' },
+		{ user: { id: '1' }, label: { id: 'vip-note' } }
+	]
+	chats = await Chat.createAll(storage, optionsStorage)
+
+	const wrapper = attach(`
+		<div class="chat-scrollable-area__message-container">
+			<div class="chat-line__message" data-user-id="1">
+				<span class="chat-line__icons"><button class="mod-icon">Ban</button></span>
+				<span class="chat-line__timestamp">12:00</span>
+				<span class="chat-line__message--badges">
+					<span class="inject-layout"><button data-a-target="chat-badge"><img class="chat-badge" alt="Модератор" src="https://static-cdn.jtvnw.net/badges/v1/mod/1"></button></span>
+					<span class="inject-layout"><button data-a-target="chat-badge" aria-label="Подписчик (6 мес.) badge"><img class="chat-badge" alt="Подписчик (6 мес.)" src="https://static-cdn.jtvnw.net/badges/v1/sub/1"></button></span>
+					<span class="ffz-tooltip ffz-badge" data-provider="twitch" data-badge="campaign_26819117_8029daa4-4685-4373-83fe-3e1397d51227_mw" data-version="1" data-tooltip-type="badge"></span>
+					<span class="ffz-tooltip ffz-badge" data-provider="ffz" data-badge="unknown_uuid_badge" data-version="1"></span>
+				</span>
+				<span class="chat-line__username" role="button">User 1</span>
+				<span class="message">Hello</span>
+			</div>
+			<div class="chat-line__message" data-user-id="2">
+				<span class="chat-line__message--badges">
+					<span class="ffz-badge" data-provider="twitch" data-replaced="moderator" data-badge="bot" title="Bot"></span>
+					<span class="ffz-badge" data-provider="twitch" data-badge="predictions" title="Blue"></span>
+					<span class="ffz-badge" data-provider="twitch" data-badge="subscriber" title="Subscriber"></span>
+				</span>
+				<span class="chat-line__username" role="button">User 2</span>
+			</div>
+		</div>
+	`, root => {
+		window.ffz = {
+			resolve(name) {
+				if (name === 'chat.badges' || name === 'badges') {
+					return {
+						getTwitchBadge(badgeId) {
+							if (badgeId === 'campaign_26819117_8029daa4-4685-4373-83fe-3e1397d51227_mw') {
+								return { title: 'Polakofon 2026' }
+							}
+						}
+					}
+				}
+			}
+		}
+		const [modImg, subImg] = root.querySelectorAll('img.chat-badge')
+
+		modImg.__reactFiber$test = { memoizedProps: { badge: { setID: 'moderator' } } }
+		subImg.__reactFiber$test = { memoizedProps: { badge: { setID: 'subscriber' } } }
+	})
+
+	const [firstMsg, secondMsg] = wrapper.querySelectorAll('.chat-line__message')
+	const hiddenAttr = 'data-chatter-labels-hidden-test-extension'
+	const expandingAttr = 'data-chatter-labels-expanding-test-extension'
+
+	// User 1 has 4 badges (Role, Subscription, OtherTwitch campaign, ThirdParty unknown) + 3 labels = 7 > 3: keeps Role + highest Label + "+5".
+	assert.equal(firstMsg.querySelector('.mod-icon').hasAttribute(hiddenAttr), false, 'mod action icons are never hidden')
+	const firstBadgeSlots = [...firstMsg.querySelector('.chat-line__message--badges').children]
+
+	assert.equal(firstBadgeSlots[0].hasAttribute(hiddenAttr), false)
+	assert.equal(firstBadgeSlots[1].hasAttribute(hiddenAttr), true)
+	assert.equal(firstBadgeSlots[2].hasAttribute(hiddenAttr), true)
+	assert.equal(firstBadgeSlots[3].hasAttribute(hiddenAttr), true)
+	assert.deepEqual(
+		[...firstMsg.querySelectorAll('.chatter-labels-icon')].map(img => img.alt),
+		['Bot']
+	)
+	const more = firstMsg.querySelector('.chatter-labels-more')
+
+	assert.ok(more)
+	assert.equal(more.textContent, '+5')
+	assert.equal(more.getAttribute('role'), 'button')
+	assert.equal(more.tabIndex, 0)
+	assert.equal(
+		more.title,
+		'Подписчик (6 мес.)\nPolakofon 2026\nChat badge\nFriend (Known mod)\nRegular'
+	)
+	assert.equal(
+		more.getAttribute('aria-label'),
+		'Show 5 more: Подписчик (6 мес.), Polakofon 2026, Chat badge, Friend (Known mod), Regular'
+	)
+	for (const chat of chats) chat.refresh()
+	assert.equal(firstMsg.querySelector('.chatter-labels-more'), more, 'preserves +N element across refreshes')
+
+	let authorClicks = 0
+
+	firstMsg.querySelector('.chat-line__username').addEventListener('click', () => authorClicks++)
+	more.click()
+	assert.equal(authorClicks, 0, 'clicking +N expands inline instead of opening the chatter card')
+	assert.equal(firstMsg.querySelector('.chatter-labels-more'), null)
+	assert.equal(firstMsg.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+	assert.deepEqual(
+		[...firstMsg.querySelectorAll('.chatter-labels-icon')].map(img => img.alt),
+		['Bot', 'Friend', 'Regular']
+	)
+	assert.equal(firstBadgeSlots[0].hasAttribute(expandingAttr), false)
+	assert.equal(firstBadgeSlots[1].hasAttribute(expandingAttr), true)
+	assert.equal(firstBadgeSlots[2].hasAttribute(expandingAttr), true)
+	assert.equal(firstBadgeSlots[3].hasAttribute(expandingAttr), true)
+	const expandedIcons = [...firstMsg.querySelectorAll('.chatter-labels-icon')]
+
+	assert.equal(expandedIcons[0].hasAttribute(expandingAttr), false)
+	assert.equal(expandedIcons[1].hasAttribute(expandingAttr), true)
+	assert.equal(expandedIcons[2].hasAttribute(expandingAttr), true)
+
+	firstBadgeSlots[1].dispatchEvent(new Event('animationend'))
+	assert.equal(firstBadgeSlots[1].hasAttribute(expandingAttr), false)
+
+	// Refreshing assignments keeps the expanded message expanded until badgeLimit changes.
+	for (const chat of chats) chat.refresh()
+	assert.equal(firstMsg.querySelector('.chatter-labels-more'), null)
+	assert.equal(firstMsg.querySelectorAll('.chatter-labels-icon').length, 3)
+
+	// User 2 has 3 badges and 0 labels: exact limit 3 shows all 3 without +N.
+	assert.equal(secondMsg.querySelector('.chatter-labels-icons'), null)
+	assert.equal(secondMsg.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+
+	// Async 7TV badge injected into User 2 pushes total to 4 > 3 -> 2 badges stay + "+2" even with 0 labels.
+	secondMsg.querySelector('.chat-line__message--badges').insertAdjacentHTML(
+		'beforeend',
+		'<span class="seventv-chat-badge" title="7TV Subscriber"><img src="https://cdn.7tv.app/badge/1/1x.webp" alt="7TV Subscriber"></span>'
+	)
+	await setImmediate()
+	const secondSlots = [...secondMsg.querySelector('.chat-line__message--badges').children]
+
+	assert.equal(secondSlots[0].hasAttribute(hiddenAttr), false, 'FFZ replaced moderator stays as Role')
+	assert.equal(secondSlots[1].hasAttribute(hiddenAttr), false, 'Prediction stays second')
+	assert.equal(secondSlots[2].hasAttribute(hiddenAttr), true)
+	assert.equal(secondSlots[3].hasAttribute(hiddenAttr), true)
+	const secondMore = secondMsg.querySelector('.chatter-labels-more')
+
+	assert.equal(secondMore?.textContent, '+2')
+	assert.equal(secondMore?.title, 'Subscriber\n7TV Subscriber')
+	assert.equal(secondMore?.getAttribute('aria-label'), 'Show 2 more: Subscriber, 7TV Subscriber')
+	secondMore.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+	assert.equal(secondMsg.querySelector('.chatter-labels-icons'), null)
+	assert.equal(secondMsg.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+	assert.equal(secondSlots[2].hasAttribute(expandingAttr), true)
+	assert.equal(secondSlots[3].hasAttribute(expandingAttr), true)
+
+	// Changing badgeLimit re-applies the new limit across messages, and All (0) shows everything.
+	for (const callback of optionCallbacks.get('badgeLimit')) callback(2)
+	assert.equal(firstMsg.querySelector('.chatter-labels-more')?.textContent, '+6')
+	assert.equal(secondMsg.querySelector('.chatter-labels-more')?.textContent, '+3')
+
+	for (const callback of optionCallbacks.get('badgeLimit')) callback(0)
+	assert.equal(wrapper.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+	assert.equal(firstMsg.querySelectorAll('.chatter-labels-icon').length, 3)
+	assert.equal(firstMsg.querySelector('.chatter-labels-more'), null)
+	assert.equal(secondMsg.querySelector('.chatter-labels-icons'), null)
+
+	// Collapsing and inline expansion also work on non-badge surfaces (mod-actions, whispers) without clicking parent buttons.
+	for (const callback of optionCallbacks.get('badgeLimit')) callback(2)
+	assert.equal(firstMsg.querySelector('.chatter-labels-more')?.textContent, '+6')
+
+	const modWrapper = attach(
+		'<div class="moderation-actions-list-item"><button class="moderation-actions-list-item__clickable-name">One</button></div>',
+		root => {
+			root.querySelector('button').__reactFiber$test = {
+				memoizedProps: { event: { title: { localizedStringFragments: [{ token: { id: '1', login: 'one' } }] } } }
+			}
+		}
+	)
+	let modButtonClicks = 0
+
+	modWrapper.querySelector('button').addEventListener('click', () => modButtonClicks++)
+	assert.equal(modWrapper.querySelectorAll('.chatter-labels-icon').length, 1)
+	assert.equal(modWrapper.querySelector('.chatter-labels-more')?.textContent, '+2')
+	modWrapper.querySelector('.chatter-labels-more').click()
+	assert.equal(modButtonClicks, 0)
+	assert.equal(modWrapper.querySelectorAll('.chatter-labels-icon').length, 3)
+	assert.equal(modWrapper.querySelector('.chatter-labels-more'), null)
+
+	for (const chat of chats) chat.destroy()
+	delete window.ffz
+	assert.equal(firstMsg.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+	assert.equal(wrapper.querySelectorAll(`[${expandingAttr}]`).length, 0)
+})

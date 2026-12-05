@@ -134,23 +134,75 @@
 	}
 }
 
+[data-chatter-labels-hidden] {
+	display: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-chatter-labels-expanding] {
+		interpolate-size: allow-keywords;
+		display: inline-block;
+		overflow: clip;
+		white-space: nowrap;
+		animation: chatter-labels-expand 180ms cubic-bezier(0.2, 0, 0, 1);
+	}
+}
+
 .chatter-labels-icons[data-chatter-labels-ext] {
+	--size: 1.8rem;
+
 	vertical-align: baseline;
 
 	.chatter-labels-icon {
-		--size: 1.8rem;
-
 		height: var(--size);
 		width: auto;
 		margin: 0 0.3rem 0.2rem 0;
 		vertical-align: middle;
 	}
 
-	&[data-chatter-labels-site="lurkology"] .chatter-labels-icon {
+	.chatter-labels-more {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: var(--size);
+		height: var(--size);
+		margin: 0 0.3rem 0.2rem 0;
+		font-size: calc(var(--size) * 0.72);
+		font-weight: 600;
+		line-height: 1;
+		color: var(--color-text-alt-2, #adadb8);
+		vertical-align: middle;
+		white-space: nowrap;
+		cursor: pointer;
+		user-select: none;
+		border-radius: 3px;
+
+		&:hover {
+			color: var(--color-text-base, #efeff1);
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--color-border-brand, currentcolor);
+			outline-offset: 1px;
+		}
+	}
+
+	&[data-chatter-labels-site="lurkology"] {
 		--size: 16px;
 
-		display: inline-block;
-		margin: 0 4px 0 0;
+		.chatter-labels-icon {
+			display: inline-block;
+			margin: 0 4px 0 0;
+		}
+
+		.chatter-labels-more {
+			margin: 0 4px 0 0;
+			color: var(--dim, currentcolor);
+
+			&:hover {
+				color: var(--text, currentcolor);
+			}
+		}
 	}
 }
 
@@ -164,7 +216,8 @@
 			flex: none;
 			align-items: center;
 
-			.chatter-labels-icon {
+			.chatter-labels-icon,
+			.chatter-labels-more {
 				margin-bottom: 0;
 			}
 		}
@@ -443,5 +496,22 @@
 @keyframes chatter-labels-spin {
 	to {
 		transform: rotate(1turn);
+	}
+}
+
+@keyframes chatter-labels-expand {
+	from {
+		min-width: 0;
+		max-width: 0;
+		margin-inline: 0;
+		padding-inline: 0;
+		opacity: 0;
+		transform: scale(0.8);
+	}
+
+	to {
+		max-width: max-content;
+		opacity: 1;
+		transform: scale(1);
 	}
 }

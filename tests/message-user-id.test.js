@@ -140,3 +140,151 @@ test('isolates multiple copies alongside a legacy global MessageUserId declarati
 		window.close()
 	}
 })
+
+test('resolves Twitch badge set IDs from badge fibers and message displayBadges', () => {
+	const { window } = new JSDOM('', { runScripts: 'outside-only' })
+
+	try {
+		mountIn(window)
+		window.document.body.innerHTML = `
+			<div class="chat-line__message">
+				<span class="chat-line__message--badges">
+					<button data-a-target="chat-badge"><img class="chat-badge" alt="Модератор"></button>
+					<button data-a-target="chat-badge"><img class="chat-badge" alt="Подписчик"></button>
+				</span>
+			</div>
+		`
+		const [modButton, subButton] = window.document.querySelectorAll('button')
+
+		const resolveBadge = element => {
+			const attr = 'data-chatter-labels-badge-test-ext'
+			const titleAttr = 'data-chatter-labels-badge-title-test-ext'
+
+			element.dispatchEvent(new window.Event('chatter-labels:resolve-badge:test-ext'))
+			const setId = element.getAttribute(attr) ?? undefined
+			const title = element.getAttribute(titleAttr) ?? undefined
+
+			element.removeAttribute(attr)
+			element.removeAttribute(titleAttr)
+			return { setId, title }
+		}
+
+		modButton.__reactFiber$test = {
+			memoizedProps: { badge: { setID: 'moderator', version: '1', title: 'Moderator' } }
+		}
+		subButton.querySelector('img').__reactFiber$test = {
+			memoizedProps: {},
+			return: { memoizedProps: { badge: { id: 'subscriber', version: '12', description: 'Subscriber (1-Year)' } } }
+		}
+
+		assert.deepEqual(resolveBadge(modButton.querySelector('img')), { setId: 'moderator', title: 'Moderator' })
+		assert.deepEqual(
+			resolveBadge(subButton.querySelector('img')),
+			{ setId: 'subscriber', title: 'Subscriber (1-Year)' }
+		)
+		assert.equal(modButton.querySelector('img').hasAttribute('data-chatter-labels-badge-test-ext'), false)
+	} finally {
+		window.close()
+	}
+})
+
+test('resolves FFZ and Twitch campaign badge titles from window.ffz, React message props, and FFZ tooltips', () => {
+	const { window } = new JSDOM('', { runScripts: 'outside-only' })
+
+	try {
+		mountIn(window)
+		window.document.body.innerHTML = `
+			<div class="chat-line__message">
+				<span class="chat-line__message--badges">
+					<span class="ffz-tooltip ffz-badge" data-provider="twitch" data-badge="campaign_26819117_8029daa4-4685-4373-83fe-3e1397d51227_mw" data-version="1" data-tooltip-type="badge"></span>
+					<span class="ffz-tooltip ffz-badge" data-badge="campaign_addon_no_provider" data-tooltip-type="badge"></span>
+					<span class="ffz-tooltip ffz-badge" data-provider="twitch" data-badge="subscriber" data-version="6" data-tooltip-type="badge"></span>
+					<span class="ffz-tooltip ffz-badge" data-provider="ffz" data-badge="tooltip-only" data-version="1" data-tooltip-type="badge"></span>
+				</span>
+			</div>
+		`
+		const line = window.document.querySelector('.chat-line__message')
+
+		line.__reactFiber$test = {
+			memoizedProps: {
+				channelID: '777',
+				channelLogin: 'streamer',
+				message: { id: 'm1', user: { id: '1', login: 'one' } }
+			}
+		}
+
+		const badgeService = {
+			badges: {
+				campaign_addon_no_provider: { versions: new Map([[1, { title: '7TV Subscriber' }]]) }
+			},
+			getTwitchBadge(badgeId, version) {
+				if (badgeId === 'campaign_26819117_8029daa4-4685-4373-83fe-3e1397d51227_mw' && version === '1') {
+					return { title: 'Polakofon 2026' }
+				}
+			}
+		}
+		const chatService = {
+			rooms: new Map([
+				[777, {
+					badges: {
+						subscriber: { versions: new Map([[6, { title: '6-Month Subscriber' }]]) }
+					}
+				}]
+			])
+		}
+		const tooltipService = {
+			types: {
+				badge(target) {
+					if (target.dataset.badge === 'tooltip-only') {
+						const div = window.document.createElement('div')
+
+						div.textContent = 'Custom Event Badge'
+						return div
+					}
+				}
+			}
+		}
+
+		window.ffz = {
+			resolve(name) {
+				if (name === 'chat.badges' || name === 'badges') return badgeService
+				if (name === 'chat') return chatService
+				if (name === 'tooltips' || name === 'site.tooltips') return tooltipService
+			}
+		}
+
+		const resolveBadge = element => {
+			const attr = 'data-chatter-labels-badge-test-ext'
+			const titleAttr = 'data-chatter-labels-badge-title-test-ext'
+
+			element.dispatchEvent(new window.Event('chatter-labels:resolve-badge:test-ext'))
+			const setId = element.getAttribute(attr) ?? undefined
+			const title = element.getAttribute(titleAttr) ?? undefined
+
+			element.removeAttribute(attr)
+			element.removeAttribute(titleAttr)
+			return { setId, title }
+		}
+
+		const [campaignBadge, addonBadge, roomSubBadge, tipOnlyBadge] = window.document.querySelectorAll('.ffz-badge')
+
+		assert.deepEqual(resolveBadge(campaignBadge), {
+			setId: 'campaign_26819117_8029daa4-4685-4373-83fe-3e1397d51227_mw',
+			title: 'Polakofon 2026'
+		})
+		assert.deepEqual(resolveBadge(addonBadge), {
+			setId: undefined,
+			title: '7TV Subscriber'
+		})
+		assert.deepEqual(resolveBadge(roomSubBadge), {
+			setId: 'subscriber',
+			title: '6-Month Subscriber'
+		})
+		assert.deepEqual(resolveBadge(tipOnlyBadge), {
+			setId: undefined,
+			title: 'Custom Event Badge'
+		})
+	} finally {
+		window.close()
+	}
+})

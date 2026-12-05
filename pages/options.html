@@ -90,6 +90,65 @@
 				</article>
 			</section>
 
+			<section class="chat-badges-section s12">
+				<header class="section-header row">
+					<h2><i aria-hidden="true">badge</i> Chat badges</h2>
+				</header>
+				<article class="chat-badges-panel border">
+					<div class="badge-limit-group">
+						<div class="badge-setting-heading row">
+							<h3 id="badge-limit-heading">Badges shown</h3>
+						</div>
+						<div class="discrete-slider">
+							<label class="slider tiny" for="badge-limit">
+								<input
+									type="range"
+									id="badge-limit"
+									min="2"
+									max="6"
+									step="1"
+									value="3"
+									aria-labelledby="badge-limit-heading"
+									aria-valuetext="3"
+									aria-describedby="badge-limit-help"
+									disabled
+								/>
+								<span></span>
+							</label>
+						</div>
+						<p class="badge-setting-help" id="badge-limit-help">
+							When there are more, the last place shows how many are hidden. Click it to show the rest.
+						</p>
+					</div>
+
+					<div class="badge-order-group">
+						<div class="badge-setting-heading row">
+							<h3>Which ones stay</h3>
+						</div>
+						<p class="badge-setting-help" id="badge-order-help">
+							When not all of them fit, the top ones stay, with only one label among them. In chat they keep their usual order.
+						</p>
+						<template id="badge-category">
+							<li>
+								<button
+									type="button"
+									class="badge-drag-handle transparent circle ripple"
+									aria-keyshortcuts="ArrowUp ArrowDown Home End"
+									title="Drag to move, or use Up, Down, Home, and End"
+									disabled
+								>
+									<i aria-hidden="true">drag_indicator</i>
+								</button>
+								<span class="badge-category-title"></span>
+							</li>
+						</template>
+						<ol class="badge-order list border no-space" aria-describedby="badge-order-help"></ol>
+					</div>
+
+					<span class="toast error" role="alert" hidden></span>
+				</article>
+			</section>
+
 			<section class="labels loading s12">
 			<header class="section-header row wrap fixed surface">
 					<h2 class="max"><i aria-hidden="true">label</i> Labels</h2>

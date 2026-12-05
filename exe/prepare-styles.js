@@ -20,10 +20,12 @@ const modules = [
 	'elements/field',
 	'elements/grid',
 	'elements/icon',
+	'elements/list',
 	'elements/navigation',
 	'elements/page',
 	'elements/progress',
 	'elements/selection',
+	'elements/slider',
 	'elements/tab',
 	'elements/typography'
 ]
@@ -39,6 +41,7 @@ await copyFile(new URL('LICENSE', source), new URL('LICENSE', destination))
 await copyFile(new URL('dist/cdn/beer.loader.min.js', source), new URL('loader.js', destination))
 await copyFile(new URL('dist/cdn/elements/page.min.js', source), new URL('page.js', destination))
 await copyFile(new URL('dist/cdn/elements/progress.min.js', source), new URL('progress.js', destination))
+await copyFile(new URL('dist/cdn/elements/slider.min.js', source), new URL('slider.js', destination))
 await copyFile(
 	new URL('../licenses/material-symbols.txt', import.meta.url),
 	new URL('MaterialSymbols-LICENSE', destination)

@@ -21,7 +21,7 @@ const [removeBridge, optionsStorage] = await Promise.all([
 	OptionsStorage.create()
 ])
 const mainStorage = await MainStorage.create(optionsStorage)
-const integration = await Lurkology.create(mainStorage)
+const integration = await Lurkology.create(mainStorage, optionsStorage)
 
 const cleanup = () => {
 	removeBridge()

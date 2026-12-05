@@ -217,3 +217,92 @@ test('shows labels on open reply thread messages and ignores other dialogs', asy
 	assert.equal(name.closest('div').dataset.userId, 'legacy-owned', 'destroying one copy must not clear another copy’s dataset')
 	document.documentElement.classList.remove('chatter-labels-lurkology-page')
 })
+
+test('collapses excess labels on Lurkology rows, expands inline on +N click, and keeps User card uncollapsed', async () => {
+	const optionCallbacks = new Map()
+	const optionsStorage = {
+		badgeLimit: 3,
+		badgeOrder: ['Role', 'Prediction', 'Label', 'Subscription', 'OtherTwitch', 'ThirdParty'],
+		get(key) {
+			return this[key]
+		},
+		subscribe(key, callback) {
+			if (!optionCallbacks.has(key)) optionCallbacks.set(key, new Set())
+			optionCallbacks.get(key).add(callback)
+			return () => optionCallbacks.get(key).delete(callback)
+		}
+	}
+	const subscriptions = new Map()
+	const labels = ['bot', 'friend', 'regular', 'note'].map(id => ({
+		id,
+		name: id[0].toUpperCase() + id.slice(1),
+		enabled: true,
+		icon: `https://example.com/${id}.png`
+	}))
+	const storage = {
+		labels,
+		assignments: labels.map(label => ({
+			user: new User({ id: '123', username: 'HistoricalName' }),
+			label,
+			comment: label.id === 'regular' ? 'Seen often' : ''
+		})),
+		get(key) {
+			return this[key]
+		},
+		async set(key, value) {
+			this[key] = value
+			for (const callback of subscriptions.get(key) ?? []) callback(value)
+		},
+		subscribe(key, callback) {
+			if (!subscriptions.has(key)) subscriptions.set(key, new Set())
+			subscriptions.get(key).add(callback)
+			return () => subscriptions.get(key).delete(callback)
+		}
+	}
+
+	document.body.innerHTML = row('123')
+	integration = await Lurkology.create(storage, optionsStorage)
+
+	assert.equal(document.querySelectorAll('.chatter-labels-icon').length, 2)
+	const more = document.querySelector('.chatter-labels-more')
+	const authorButton = document.querySelector('button.font-bold')
+	let authorClicks = 0
+
+	authorButton.addEventListener('click', () => authorClicks++)
+	assert.equal(more?.textContent, '+2')
+	assert.equal(more?.title, 'Regular (Seen often)\nNote')
+	assert.equal(more?.getAttribute('aria-label'), 'Show 2 more: Regular (Seen often), Note')
+
+	// Clicking +N expands the row inline without clicking the author button.
+	more.click()
+	await setImmediate()
+	assert.equal(authorClicks, 0)
+	assert.equal(document.querySelector('.chatter-labels-more'), null)
+	assert.deepEqual(
+		[...document.querySelectorAll('.row-start-3 .chatter-labels-icon')].map(img => img.alt),
+		['Bot', 'Friend', 'Regular', 'Note']
+	)
+	assert.deepEqual(
+		[...document.querySelectorAll('.row-start-3 .chatter-labels-icon')].map(
+			img => img.hasAttribute('data-chatter-labels-expanding-test')
+		),
+		[false, false, true, true]
+	)
+
+	// Clicking the author button itself still opens the User card with all 4 labels uncollapsed.
+	authorButton.click()
+	document.body.insertAdjacentHTML('beforeend', '<div data-dialog-content role="dialog"><h2 data-dialog-title>User card</h2></div>')
+	await setImmediate()
+	assert.equal(document.querySelectorAll('.chatter-labels-control .chatter-labels-summary img').length, 4)
+
+	for (const callback of optionCallbacks.get('badgeLimit')) callback(2)
+	assert.equal(document.querySelectorAll('.row-start-3 .chatter-labels-icon').length, 1)
+	assert.equal(document.querySelector('.chatter-labels-more')?.textContent, '+3')
+
+	for (const callback of optionCallbacks.get('badgeLimit')) callback(0)
+	assert.equal(document.querySelectorAll('.row-start-3 .chatter-labels-icon').length, 4)
+	assert.equal(document.querySelector('.chatter-labels-more'), null)
+
+	integration.destroy()
+	assert.equal(optionCallbacks.get('badgeLimit').size, 0)
+})
