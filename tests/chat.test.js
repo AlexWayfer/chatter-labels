@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
-import { beforeEach, afterEach, mock, test } from 'node:test'
+import { mock, test, beforeEach, afterEach } from 'node:test'
+import { transform } from 'esbuild'
 import { JSDOM } from 'jsdom'
 import { mountMessageUserIdBridge } from '../scripts/content/page/message-user-id.js'
 
@@ -22,6 +23,7 @@ globalThis.chrome = {
 
 const fetchMock = mock.method(globalThis, 'fetch', async url => new Response(await readFile(url)))
 const { Chat } = await import('../scripts/content/chat.js')
+const { mountContentStyles } = await import('../scripts/content/styles.js')
 const { TwitchAPI } = await import('../scripts/twitch/api.js')
 
 fetchMock.mock.restore()
@@ -715,4 +717,79 @@ test('collapses Twitch, FFZ, and async third-party badges with labels, expands i
 	delete window.ffz
 	assert.equal(firstMsg.querySelectorAll(`[${hiddenAttr}]`).length, 0)
 	assert.equal(wrapper.querySelectorAll(`[${expandingAttr}]`).length, 0)
+})
+
+test('keeps label icons non-wrapping and joined to adjacent usernames across surfaces', async () => {
+	const unmountStyles = mountContentStyles('test-extension')
+	const styleElement = document.head.querySelector('style[data-chatter-labels-ext="test-extension"]')
+	const { code: flattenedCss } = await transform(styleElement.textContent, {
+		loader: 'css',
+		target: 'chrome110'
+	})
+
+	// JSDOM's CSS parser rejects modern selectors (:popover-open, :has()), so keep flat icon rules.
+	styleElement.textContent = flattenedCss
+		.match(/^\.chatter-labels-icons\[[^\n{]+\{[^}]+\}/gmu)
+		?.join('\n') ?? ''
+
+	try {
+		mock.method(TwitchAPI, 'fetchUsers', async () => [{ id: '1', login: 'one' }])
+		const wrapper = attach(`
+			<div class="activity-base-list-item__subtitle">
+				<span>АТАКА ГИГАНТОВ</span><span> • </span><button class="tw-link">phlatline_459</button>
+			</div>
+			<div class="moderation-actions-list-item">
+				<button class="moderation-actions-list-item__clickable-name">phlatline_459</button>
+			</div>
+			<div class="chat-scrollable-area__message-container">${messageHTML('1')}</div>
+			<div data-a-target="mod-view-context-bar-contents">
+				<div id="community-tab-content">
+					<div class="chatter-list-item--compact">
+						<button class="tw-link"><span>one</span></button>
+					</div>
+				</div>
+			</div>
+		`, root => {
+			root.querySelector('.activity-base-list-item__subtitle button').__reactFiber$test = {
+				memoizedProps: {
+					activity: {
+						title: { fragments: [{ token: { userID: '1', login: 'phlatline_459' } }] }
+					}
+				}
+			}
+			root.querySelector('.moderation-actions-list-item button').__reactFiber$test = {
+				memoizedProps: {
+					event: {
+						title: { localizedStringFragments: [{ token: { id: '1', login: 'phlatline_459' } }] }
+					}
+				}
+			}
+		})
+
+		await setImmediate()
+
+		for (const selector of [
+			'.activity-base-list-item__subtitle .chatter-labels-icons',
+			'.moderation-actions-list-item .chatter-labels-icons',
+			'.chat-line__message .chatter-labels-icons'
+		]) {
+			const icons = wrapper.querySelector(selector)
+			const style = window.getComputedStyle(icons)
+
+			assert.ok(icons, `missing icons for ${selector}`)
+			assert.equal(style.whiteSpace, 'nowrap')
+			assert.equal(style.flexShrink, '0')
+		}
+
+		assert.match(
+			flattenedCss,
+			/\.chatter-labels-icons\[data-chatter-labels-ext="?test-extension"?\]::after\s*\{\s*content:\s*"(\\2060|\u2060)";\s*\}/u
+		)
+		assert.match(
+			flattenedCss,
+			/#community-tab-content[\s\S]*?>\s*\.chatter-labels-icons\[data-chatter-labels-ext="?test-extension"?\]::after\s*\{\s*content:\s*none;\s*\}/u
+		)
+	} finally {
+		unmountStyles()
+	}
 })

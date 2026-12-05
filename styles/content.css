@@ -152,6 +152,12 @@
 	--size: 1.8rem;
 
 	vertical-align: baseline;
+	white-space: nowrap;
+	flex-shrink: 0;
+
+	&::after {
+		content: "\2060";
+	}
 
 	.chatter-labels-icon {
 		height: var(--size);
@@ -215,6 +221,10 @@
 			display: flex;
 			flex: none;
 			align-items: center;
+
+			&::after {
+				content: none;
+			}
 
 			.chatter-labels-icon,
 			.chatter-labels-more {
