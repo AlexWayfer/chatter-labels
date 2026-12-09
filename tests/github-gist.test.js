@@ -110,3 +110,38 @@ test('clears cached ETag after writes and credential changes', async t => {
 		{ method: 'GET', ifNoneMatch: undefined }
 	])
 })
+
+test('reuses ETag returned by PATCH on subsequent conditional reads', async t => {
+	const requests = []
+
+	t.mock.method(globalThis, 'fetch', async (_url, options) => {
+		requests.push({ method: options.method, ifNoneMatch: options.headers['If-None-Match'] })
+		if (options.method === 'PATCH') {
+			return new Response(JSON.stringify({ id: 'existing' }), {
+				status: 200,
+				headers: {
+					'Content-Type': 'application/json',
+					'ETag': '"etag-after-patch"'
+				}
+			})
+		}
+		if (options.headers['If-None-Match'] === '"etag-after-patch"') {
+			return new Response(null, { status: 304, headers: { ETag: '"etag-after-patch"' } })
+		}
+		return new Response(JSON.stringify({
+			files: {
+				'assignments.json': { content: '[]' }
+			}
+		}), { status: 200, headers: { ETag: '"etag-1"' } })
+	})
+	const provider = new GitHubGist('token', 'existing')
+
+	await provider.get(['assignments'])
+	await provider.set('assignments', [])
+	assert.equal(await provider.get(['assignments'], { conditional: true }), null)
+	assert.deepEqual(requests, [
+		{ method: 'GET', ifNoneMatch: undefined },
+		{ method: 'PATCH', ifNoneMatch: undefined },
+		{ method: 'GET', ifNoneMatch: '"etag-after-patch"' }
+	])
+})

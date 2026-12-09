@@ -117,11 +117,13 @@ export class GitHubGist {
 	}
 
 	async #patchGist(fileName, content) {
-		await this.#request('PATCH', `/${this.gistId}`, {
+		const response = await this.#request('PATCH', `/${this.gistId}`, {
 			files: {
 				[fileName]: { content }
 			}
 		})
+
+		this.#etag = response.headers.get('ETag')
 	}
 
 	async #request(method, path, body = undefined, extraHeaders = undefined) {
