@@ -206,7 +206,6 @@ export class LabelsElement {
 	#renderCheck(fieldset, check) {
 		const button = fieldset.querySelector('.check-label')
 
-		button.hidden = check?.completed === true
 		button.disabled = this.#saving || this.#scriptAccessEnabled === false || check?.running === true
 		if (check?.running) {
 			const { progress } = check
@@ -215,7 +214,7 @@ export class LabelsElement {
 				? `${progress.request}/${progress.total}`
 				: 'Checking...'
 		} else {
-			button.textContent = check?.error ? 'Retry' : 'Check'
+			button.textContent = check?.completed || check?.error ? 'Retry' : 'Check'
 		}
 		button.title = check?.running && check.progress ? `Request ${check.progress.request}/${check.progress.total}` : ''
 		button.setAttribute('aria-busy', String(check?.running === true))
@@ -285,7 +284,7 @@ export class LabelsElement {
 	async #check(label) {
 		const previous = this.#checks.get(label.id)
 
-		if (this.#saving || this.#scriptAccessEnabled === false || previous?.running || previous?.completed) return
+		if (this.#saving || this.#scriptAccessEnabled === false || previous?.running) return
 		const requestId = crypto.randomUUID()
 		const check = { script: label.script, running: true, requestId }
 		const onProgress = (message, sender) => {
