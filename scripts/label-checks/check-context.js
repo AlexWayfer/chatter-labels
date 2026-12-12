@@ -26,7 +26,7 @@ const reservedRoutes = new Set([
 	'wallet'
 ])
 
-export function checkChannel(source, url, senderUrl = url) {
+function parseTwitchChatPath(source, url, senderUrl) {
 	if (source !== 'chat') return null
 	let page
 
@@ -36,13 +36,24 @@ export function checkChannel(source, url, senderUrl = url) {
 	} catch {
 		return null
 	}
-	const { hostname, pathname } = page
+	if (!['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(page.hostname)) return null
+	return page.pathname
+}
 
-	if (!['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(hostname)) return null
+export function checkChannel(source, url, senderUrl = url) {
+	const pathname = parseTwitchChatPath(source, url, senderUrl)
+
+	if (!pathname) return null
 	const match = pathname.match(/^\/([\w]+)\/?$/) ??
 		pathname.match(/^\/(?:popout|embed)\/([\w]+)\/chat\/?$/) ??
 		pathname.match(/^\/moderator\/([\w]+)\/?$/)
 	const login = match?.[1].toLowerCase()
 
 	return login && !reservedRoutes.has(login) ? { login } : null
+}
+
+export function checkVideoId(source, url, senderUrl = url) {
+	const pathname = parseTwitchChatPath(source, url, senderUrl)
+
+	return pathname?.match(/^\/videos\/(\d+)\/?$/)?.[1] ?? null
 }

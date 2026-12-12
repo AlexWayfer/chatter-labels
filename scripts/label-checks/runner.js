@@ -1,7 +1,7 @@
 import { createTwitchClient } from './twitch-client.js'
 import { requestTwitch } from './twitch-request.js'
 import { requireUserScripts } from './user-scripts.js'
-import { checkChannel } from './check-context.js'
+import { checkChannel, checkVideoId } from './check-context.js'
 import { createBestLogsClient } from './bestlogs-client.js'
 import { normalizeCheckResult } from './check-result.js'
 
@@ -142,7 +142,24 @@ export class LabelCheckRunner {
 		if (sender.documentId) target.documentIds = [sender.documentId]
 		else target.frameIds = [sender.frameId]
 		const input = { id: user.id, login: user.login, username: user.username }
-		const channel = checkChannel(source, pageUrl ?? sender.url, sender.url)
+		const page = pageUrl ?? sender.url
+		let channel = checkChannel(source, page, sender.url)
+		const videoId = channel ? null : checkVideoId(source, page, sender.url)
+
+		if (videoId) {
+			try {
+				const data = await this.#request({
+					query: 'query($id: ID!) { video(id: $id) { owner { login } } }',
+					variables: { id: videoId },
+					authenticated: false
+				}, { signal: runSignal, tabId: sender.tab.id })
+				const login = data?.video?.owner?.login?.toLowerCase()
+
+				if (login) channel = { login }
+			} catch {
+				runSignal.throwIfAborted()
+			}
+		}
 		const code = `(async (user, channel, runId) => {
 			try {
 				const controller = new AbortController();

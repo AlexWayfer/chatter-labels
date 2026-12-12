@@ -9,9 +9,11 @@ import { TwitchAPI } from '../twitch/api.js'
 import { ChatMessage } from './chat-message.js'
 import { ChatterCard } from './chatter-card.js'
 
+const ignoredMutationSelector = '.chatter-labels-icons, .video-chat__message-menu'
+
 const isIconsNode = node => {
 	return node.nodeType === Node.ELEMENT_NODE &&
-		(node.matches('.chatter-labels-icons') || Boolean(node.closest('.chatter-labels-icons')))
+		(node.matches(ignoredMutationSelector) || Boolean(node.closest(ignoredMutationSelector)))
 }
 
 export class Chat {
@@ -271,7 +273,7 @@ export class Chat {
 		const observer = new MutationObserver(mutations => {
 			for (const mutation of mutations) {
 				if (mutation.target.nodeType === Node.ELEMENT_NODE &&
-					mutation.target.closest('.chatter-labels-icons')) {
+					mutation.target.closest(ignoredMutationSelector)) {
 					continue
 				}
 				if (mutation.type !== 'childList') {

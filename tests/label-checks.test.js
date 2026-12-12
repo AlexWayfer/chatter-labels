@@ -775,3 +775,61 @@ test('forwards BestLogs request and candidate progress across pages and empty qu
 	}, { documentId: 'document-one' }]))
 	await assert.rejects(runner.reportProgress(progress[0], sender), /no longer running/)
 })
+
+test('resolves VOD owner channel for chat checks on Twitch video pages', async () => {
+	const { checkVideoId } = await import('../scripts/label-checks/check-context.js')
+	const { LabelCheckRunner } = await import('../scripts/label-checks/runner.js')
+
+	assert.equal(checkVideoId('chat', 'https://www.twitch.tv/videos/2955440855'), '2955440855')
+	assert.equal(checkVideoId('chat', 'https://m.twitch.tv/videos/2955440855/'), '2955440855')
+	assert.equal(checkVideoId(null, 'https://www.twitch.tv/videos/2955440855'), null)
+	assert.equal(checkVideoId('chat', 'https://www.twitch.tv/videos/2955440855', 'https://lurkology.com/logs'), null)
+	assert.equal(checkVideoId('chat', 'https://www.twitch.tv/videos/not-a-number'), null)
+	assert.equal(checkVideoId('chat', 'https://www.twitch.tv/melharucos'), null)
+
+	const sender = {
+		id: 'test',
+		tab: { id: 7 },
+		frameId: 0,
+		documentId: 'vod-doc',
+		url: 'https://www.twitch.tv/videos/2955440855?t=4h31m23s'
+	}
+	const gqlCalls = []
+	const runner = new LabelCheckRunner({
+		get: async () => [{ id: 'check', script: 'return channel?.login ?? null' }]
+	}, {
+		request: async payload => {
+			gqlCalls.push(payload)
+			return { video: { owner: { login: 'Melharucos' } } }
+		}
+	})
+
+	chrome.userScripts = {
+		async getScripts() {
+			return []
+		},
+		async configureWorld() {},
+		async execute(options) {
+			return [{
+				result: await runInNewContext(options.js[0].code, {
+					AbortSignal,
+					AbortController,
+					chrome: { runtime: checkRuntime(runner, sender) }
+				})
+			}]
+		}
+	}
+
+	const result = await runner.run({
+		labelId: 'check',
+		user: { id: '42', login: 'max_meller' },
+		source: 'chat',
+		pageUrl: sender.url,
+		requestId: 'vod-check'
+	}, sender)
+
+	assert.equal(result, 'melharucos')
+	assert.equal(gqlCalls.length, 1)
+	assert.deepEqual(gqlCalls[0].variables, { id: '2955440855' })
+	assert.equal(gqlCalls[0].authenticated, false)
+})

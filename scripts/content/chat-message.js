@@ -13,6 +13,7 @@ const ignoredAncestorSelector = [
 	'[data-a-target="chat-line-mod-icons"]',
 	'.reply-context',
 	'.vod-message__header',
+	'.video-chat__message-menu',
 	'time',
 	'[class*="timestamp"]'
 ].join(', ')
