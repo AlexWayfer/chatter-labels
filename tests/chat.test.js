@@ -793,3 +793,165 @@ test('keeps label icons non-wrapping and joined to adjacent usernames across sur
 		unmountStyles()
 	}
 })
+
+test('labels VOD chat messages across native Twitch and FrankerFaceZ DOM, collapses badges, and survives seek and FFZ rerenders', async () => {
+	for (const chat of chats) chat.destroy()
+
+	const optionsStorage = {
+		badgeLimit: 3,
+		badgeOrder: ['Role', 'Prediction', 'Label', 'Subscription', 'OtherTwitch', 'ThirdParty'],
+		get(key) {
+			return this[key]
+		},
+		subscribe() {
+			return () => {}
+		}
+	}
+
+	storage.labels = [
+		{ id: 'bot', enabled: true, name: 'Bot', icon: 'https://example.com/bot.png' },
+		{ id: 'friend', enabled: true, name: 'Friend', icon: 'https://example.com/friend.png' }
+	]
+	storage.assignments = [
+		{ user: { id: '1' }, label: { id: 'bot' }, comment: 'VOD chatter' },
+		{ user: { id: '1' }, label: { id: 'friend' } }
+	]
+	chats = await Chat.createAll(storage, optionsStorage)
+
+	const wrapper = attach(`
+		<div class="video-chat">
+			<div class="video-chat__message-list-wrapper" tabindex="-1">
+				<div>
+					<ul>
+						<li>
+							<div class="vod-message" id="native-vod">
+								<div class="vod-message__header"><button><p>14:57</p></button></div>
+								<div>
+									<div>
+										<span>
+											<div><img class="chat-badge" alt="Значок «Модератор»" src="https://static-cdn.jtvnw.net/badges/v1/mod/1"></div>
+											<div><img class="chat-badge" alt="Значок «Flameborn Sigil»" src="https://static-cdn.jtvnw.net/badges/v1/flame/1"></div>
+										</span>
+										<a class="tw-link video-chat__message-author" href="/one" target="_blank">
+											<span><span class="chat-author__display-name">One</span></span>
+										</a>
+										<div class="video-chat__message"><span>:</span><span>Hello VOD</span></div>
+									</div>
+								</div>
+							</div>
+						</li>
+						<li>
+							<div class="vod-message" id="ffz-vod">
+								<div data-test-selector="message-timestamp" class="vod-message__header"><p>13:41:18</p></div>
+								<div class="tw-full-width">
+									<div>
+										<div class="tw-flex-grow-1" data-room-id="26819117" data-room="melharucos" data-user-id="1" data-user="one">
+											<span class="chat-line__message--badges">
+												<span data-provider="twitch" data-badge="subscriber" data-version="6" class="ffz-tooltip ffz-badge" data-tooltip-type="badge"></span>
+												<span data-provider="twitch" data-badge="golden-iguana" data-version="1" class="ffz-tooltip ffz-badge" data-tooltip-type="badge"></span>
+											</span>
+											<a class="video-chat__message-author notranslate" href="https://www.twitch.tv/one" target="_blank">
+												<span class="chat-author__display-name">One</span>
+											</a>
+											<div class="tw-inline video-chat__message"><span>: </span><span class="message">С Юлей?</span></div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+	`, root => {
+		const nativeVod = root.querySelector('#native-vod')
+		const [modImg, flameImg] = nativeVod.querySelectorAll('img.chat-badge')
+
+		nativeVod.__reactFiber$test = {
+			memoizedProps: {
+				messageContext: {
+					author: { id: '1', name: 'one', displayName: 'One' },
+					comment: { channelId: '26819117', commenter: '1' }
+				}
+			}
+		}
+		modImg.__reactFiber$test = {
+			memoizedProps: { schemaBadge: { setID: 'moderator', version: '1', title: 'Moderator' } }
+		}
+		flameImg.__reactFiber$test = {
+			memoizedProps: { schemaBadge: { setID: 'flameborn-sigil', version: '1', title: 'Flameborn Sigil' } }
+		}
+	})
+
+	const nativeVod = wrapper.querySelector('#native-vod')
+	const ffzVod = wrapper.querySelector('#ffz-vod')
+	const hiddenAttr = 'data-chatter-labels-hidden-test-extension'
+
+	// Native VOD: 2 badges (Role + OtherTwitch) + 2 labels = 4 > 3 -> Role + Bot + "+2" before .video-chat__message-author.
+	const nativeAuthor = nativeVod.querySelector('.video-chat__message-author')
+
+	assert.equal(nativeAuthor.previousElementSibling?.className, 'chatter-labels-icons')
+	assert.deepEqual(
+		[...nativeVod.querySelectorAll('.chatter-labels-icon')].map(img => img.title),
+		['Bot (VOD chatter)']
+	)
+	assert.equal(nativeVod.querySelector('.chatter-labels-more')?.textContent, '+2')
+	assert.equal(nativeVod.querySelectorAll(`[${hiddenAttr}]`).length, 1)
+
+	let linkClicks = 0
+
+	nativeAuthor.addEventListener('click', event => {
+		event.preventDefault()
+		linkClicks++
+	})
+	nativeVod.querySelector('.chatter-labels-more').click()
+	assert.equal(linkClicks, 0, 'expanding +N must not click the VOD author link')
+	assert.equal(nativeVod.querySelectorAll('.chatter-labels-icon').length, 2)
+	assert.equal(nativeVod.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+
+	// FFZ VOD without React fiber on .vod-message: resolves userId from inner data-user-id wrapper.
+	const ffzAuthor = ffzVod.querySelector('.video-chat__message-author')
+
+	assert.equal(ffzAuthor.previousElementSibling?.className, 'chatter-labels-icons')
+	assert.deepEqual(
+		[...ffzVod.querySelectorAll('.chatter-labels-icon')].map(img => img.alt),
+		['Bot']
+	)
+	assert.equal(ffzVod.querySelector('.chatter-labels-more')?.textContent, '+2')
+
+	// Simulating FFZ replacing nativeVod inner DOM in place re-attaches icons once before the new author element.
+	nativeVod.innerHTML = `
+		<div class="vod-message__header"><p>14:57</p></div>
+		<div class="tw-full-width">
+			<div class="tw-flex-grow-1" data-room-id="26819117" data-room="melharucos" data-user-id="1" data-user="one">
+				<span class="chat-line__message--badges"></span>
+				<a class="video-chat__message-author notranslate" href="https://www.twitch.tv/one" target="_blank">
+					<span class="chat-author__display-name">One</span>
+				</a>
+			</div>
+		</div>
+	`
+	await setImmediate()
+	assert.equal(nativeVod.querySelectorAll('.chatter-labels-icons').length, 1)
+	assert.equal(nativeVod.querySelectorAll('.chatter-labels-icon').length, 2)
+
+	// Simulating VOD seek replacing <ul> list items labels new messages and forgets old ones.
+	const list = wrapper.querySelector('ul')
+
+	list.innerHTML = `
+		<li>
+			<div class="vod-message">
+				<div class="tw-flex-grow-1" data-user-id="2" data-user="two">
+					<a class="video-chat__message-author" href="/two"><span class="chat-author__display-name">Two</span></a>
+				</div>
+			</div>
+		</li>
+	`
+	await setImmediate()
+	assert.equal(list.querySelector('.chatter-labels-icons'), null)
+
+	for (const callback of subscriptions.get('assignments')) {
+		callback([{ user: { id: '2' }, label: { id: 'friend' } }])
+	}
+	assert.equal(list.querySelector('.chatter-labels-icon')?.alt, 'Friend')
+})

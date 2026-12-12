@@ -12,6 +12,7 @@ const ignoredAncestorSelector = [
 	'.ffz--mod-icons',
 	'[data-a-target="chat-line-mod-icons"]',
 	'.reply-context',
+	'.vod-message__header',
 	'time',
 	'[class*="timestamp"]'
 ].join(', ')

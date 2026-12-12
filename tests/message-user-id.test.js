@@ -288,3 +288,131 @@ test('resolves FFZ and Twitch campaign badge titles from window.ffz, React messa
 		window.close()
 	}
 })
+
+test('resolves VOD chat authors from React messageContext and badges from schemaBadge, VOD badgeSets, and FFZ room data', () => {
+	const { window } = new JSDOM('', { runScripts: 'outside-only' })
+
+	try {
+		mountIn(window)
+		window.document.body.innerHTML = `
+			<div class="vod-message">
+				<div>
+					<span>
+						<div><img class="chat-badge" alt="Значок «Модератор»"></div>
+						<div><img class="chat-badge"></div>
+					</span>
+					<a class="video-chat__message-author" href="/one"><span class="chat-author__display-name">One</span></a>
+				</div>
+			</div>
+			<div class="vod-message">
+				<div class="tw-flex-grow-1" data-room-id="26819117" data-room="melharucos" data-user-id="160858481" data-user="wir4uk">
+					<span class="chat-line__message--badges">
+						<span class="ffz-tooltip ffz-badge" data-provider="twitch" data-badge="subscriber" data-version="6" data-tooltip-type="badge"></span>
+					</span>
+					<a class="video-chat__message-author" href="https://www.twitch.tv/wir4uk"><span class="chat-author__display-name">wir4uk</span></a>
+				</div>
+			</div>
+			<div class="vod-message" id="commenter-fallback"></div>
+		`
+		const [nativeVod, ffzVod, fallbackVod] = window.document.querySelectorAll('.vod-message')
+		const badgeSets = {
+			channelsBySet: new Map([
+				['campaign-vod', new Map([['1', { title: 'VOD Campaign Badge' }]])]
+			]),
+			globalsBySet: new Map([
+				['flameborn-sigil', { versions: new Map([['1', { title: 'Flameborn Sigil' }]]) }]
+			])
+		}
+
+		nativeVod.__reactFiber$test = {
+			memoizedProps: {},
+			return: {
+				memoizedProps: {
+					badgeSets,
+					messageContext: {
+						author: { id: '1400559407', name: 'one', displayName: 'One' },
+						comment: { channelId: '26819117', commenter: '1400559407' }
+					}
+				}
+			}
+		}
+		fallbackVod.__reactFiber$test = {
+			memoizedProps: {
+				messageContext: {
+					comment: { channelId: '26819117', commenter: '998877' }
+				}
+			}
+		}
+
+		const [modImg, campaignImg] = nativeVod.querySelectorAll('img.chat-badge')
+		const badgeListFiber = {
+			memoizedProps: {
+				badgesToRender: { 'moderator': '1', 'campaign-vod': '1' },
+				badgeSets
+			},
+			return: nativeVod.__reactFiber$test
+		}
+
+		modImg.__reactFiber$test = {
+			memoizedProps: {},
+			return: {
+				memoizedProps: { label: 'Moderator' },
+				return: {
+					memoizedProps: {
+						schemaBadge: { setID: 'moderator', version: '1', title: 'Moderator' }
+					},
+					return: badgeListFiber
+				}
+			}
+		}
+		campaignImg.__reactFiber$test = {
+			memoizedProps: {},
+			return: {
+				memoizedProps: {
+					schemaBadge: { setID: 'campaign-vod', version: '1' }
+				},
+				return: badgeListFiber
+			}
+		}
+
+		window.ffz = {
+			resolve(name) {
+				if (name === 'chat') {
+					return {
+						rooms: new Map([
+							[26819117, {
+								badges: {
+									subscriber: { versions: new Map([[6, { title: '6-Month Subscriber' }]]) }
+								}
+							}]
+						])
+					}
+				}
+			}
+		}
+
+		const resolveBadge = element => {
+			const attr = 'data-chatter-labels-badge-test-ext'
+			const titleAttr = 'data-chatter-labels-badge-title-test-ext'
+
+			element.dispatchEvent(new window.Event('chatter-labels:resolve-badge:test-ext'))
+			const setId = element.getAttribute(attr) ?? undefined
+			const title = element.getAttribute(titleAttr) ?? undefined
+
+			element.removeAttribute(attr)
+			element.removeAttribute(titleAttr)
+			return { setId, title }
+		}
+
+		assert.equal(resolveIn(window, nativeVod), '1400559407')
+		assert.equal(resolveIn(window, fallbackVod), '998877')
+		assert.deepEqual(resolveBadge(modImg), { setId: 'moderator', title: 'Moderator' })
+		assert.deepEqual(resolveBadge(campaignImg), { setId: 'campaign-vod', title: 'VOD Campaign Badge' })
+		assert.deepEqual(resolveBadge(ffzVod.querySelector('.ffz-badge')), {
+			setId: 'subscriber',
+			title: '6-Month Subscriber'
+		})
+	} finally {
+		window.close()
+	}
+})

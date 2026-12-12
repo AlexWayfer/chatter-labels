@@ -64,10 +64,15 @@ export function mountMessageUserIdBridge(runtimeId) {
 
 				const
 					message = props.message ?? props.autoModMessage,
-					user = message?.user ?? message?.sender
+					messageContext = props.messageContext ?? props.context,
+					user = message?.user ?? message?.sender ?? messageContext?.author,
+					commenter = messageContext?.comment?.commenter,
+					commenterId = typeof commenter === 'string' || typeof commenter === 'number'
+						? commenter
+						: commenter?.userID ?? commenter?.id ?? commenter?._id
 
-				if (user?.login != 'automod') {
-					const userId = user?.userID ?? user?.id ?? message?.userID
+				if (user?.login != 'automod' && user?.name != 'automod') {
+					const userId = user?.userID ?? user?.id ?? message?.userID ?? commenterId
 
 					if (userId) return String(userId)
 				}
@@ -156,11 +161,15 @@ export function mountMessageUserIdBridge(runtimeId) {
 		const directTitle = cleanText(entry.title ?? entry.description)
 
 		if (directTitle) return directTitle
-		if (entry.versions && typeof entry.versions === 'object') {
-			const firstVersion = lookup(entry.versions, '1') ??
-				(typeof entry.versions.values === 'function'
-					? entry.versions.values().next().value
-					: Object.values(entry.versions)[0])
+		let versions = null
+
+		if (entry.versions && typeof entry.versions === 'object') versions = entry.versions
+		else if (typeof entry.values === 'function') versions = entry
+		if (versions) {
+			const firstVersion = lookup(versions, '1') ??
+				(typeof versions.values === 'function'
+					? versions.values().next().value
+					: Object.values(versions)[0])
 
 			return cleanText(firstVersion?.title ?? firstVersion?.description)
 		}
@@ -180,7 +189,8 @@ export function mountMessageUserIdBridge(runtimeId) {
 	}
 
 	const resolveBadge = element => {
-		const boundarySelector = '.chat-line__message--badges, .chat-line__message, .vcml-message, .automod-queue-item'
+		const boundarySelector =
+			'.chat-line__message--badges, .chat-line__message, .vod-message, .vcml-message, .automod-queue-item'
 		let setId = ''
 		let title = ''
 		let provider = ''
@@ -209,8 +219,17 @@ export function mountMessageUserIdBridge(runtimeId) {
 			for (let fiber = committedFiber(node), depth = 0; depth < 12 && fiber; depth++, fiber = fiber.return) {
 				const props = fiber.memoizedProps ?? {}
 
-				if (props.message || props.autoModMessage || Array.isArray(props.badges)) break
-				const badge = props.badge
+				if (
+					props.message ||
+					props.autoModMessage ||
+					props.messageContext ||
+					props.context ||
+					props.badgesToRender ||
+					Array.isArray(props.badges)
+				) {
+					break
+				}
+				const badge = props.badge ?? props.schemaBadge
 
 				setId ||= cleanText(badge?.setID ?? badge?.setId ?? badge?.id ?? props.badgeSetID ?? props.setID)
 				version ||= cleanText(badge?.version == null ? '' : String(badge.version))
@@ -219,12 +238,14 @@ export function mountMessageUserIdBridge(runtimeId) {
 		}
 
 		const targetId = badgeId || setId
-		let roomId = ''
-		let roomLogin = ''
+		const roomElement = element.closest?.('[data-room-id], [data-room]')
+		let roomId = cleanText(roomElement?.dataset?.roomId)
+		let roomLogin = cleanText(roomElement?.dataset?.room)
 
 		if (!title && (targetId || tooltipNode)) {
-			const messageContainer = element.closest?.('.chat-line__message, .vcml-message, .automod-queue-item') ??
-				element
+			const messageContainer = element.closest?.(
+				'.chat-line__message, .vod-message, .vcml-message, .automod-queue-item'
+			) ?? element
 
 			for (let node = messageContainer; node && !title; node = node.parentElement) {
 				const startFiber = committedFiber(node)
@@ -232,7 +253,12 @@ export function mountMessageUserIdBridge(runtimeId) {
 				for (let fiber = startFiber, depth = 0; depth < 40 && fiber; depth++, fiber = fiber.return) {
 					const props = fiber.memoizedProps ?? {}
 					const message = props.message ?? props.autoModMessage
-					const rawRoomId = props.channelID ?? message?.channelID ?? props.roomID ?? message?.roomID
+					const messageContext = props.messageContext ?? props.context
+					const rawRoomId = props.channelID ??
+						message?.channelID ??
+						props.roomID ??
+						message?.roomID ??
+						messageContext?.comment?.channelId
 
 					roomId ||= cleanText(rawRoomId == null ? '' : String(rawRoomId))
 					roomLogin ||= cleanText(
@@ -243,7 +269,9 @@ export function mountMessageUserIdBridge(runtimeId) {
 						title = cleanText(props.badgeSets.getBadgeInfo?.(targetId, version)?.title) ||
 							cleanText(props.badgeSets.getBadge?.(targetId, version)?.title) ||
 							titleFromBadgeEntry(lookup(props.badgeSets.channel, targetId), version) ||
+							titleFromBadgeEntry(lookup(props.badgeSets.channelsBySet, targetId), version) ||
 							titleFromBadgeEntry(lookup(props.badgeSets.global, targetId), version) ||
+							titleFromBadgeEntry(lookup(props.badgeSets.globalsBySet, targetId), version) ||
 							titleFromBadgeEntry(lookup(props.badgeSets.badges, targetId), version)
 					}
 
@@ -297,51 +325,49 @@ export function mountMessageUserIdBridge(runtimeId) {
 		if (!title && ffz && targetId) {
 			const badgeService = ffz.resolve?.('chat.badges') ?? ffz.resolve?.('badges')
 
-			if (badgeService) {
-				if (provider && provider !== 'twitch') {
-					const ffzEntry = lookup(badgeService.badges, targetId) ?? badgeService.getBadge?.(targetId)
+			if (badgeService && provider && provider !== 'twitch') {
+				const ffzEntry = lookup(badgeService.badges, targetId) ?? badgeService.getBadge?.(targetId)
 
-					title = titleFromBadgeEntry(ffzEntry, version)
-					if (!title && ffzEntry?.base_id) {
-						title = titleFromBadgeEntry(lookup(badgeService.badges, ffzEntry.base_id), version)
-					}
+				title = titleFromBadgeEntry(ffzEntry, version)
+				if (!title && ffzEntry?.base_id) {
+					title = titleFromBadgeEntry(lookup(badgeService.badges, ffzEntry.base_id), version)
 				}
+			}
 
-				if (!title && (!provider || provider === 'twitch')) {
-					title = titleFromBadgeEntry(
-						badgeService.getTwitchBadge?.(targetId, version, roomId || undefined, roomLogin || undefined),
-						version
-					)
-					if (!title) {
-						const chatService = ffz.resolve?.('chat')
-						const rooms = []
-						const byId = roomId ? lookup(chatService?.rooms, roomId) : undefined
-						const byLogin = roomLogin
-							? lookup(chatService?.rooms_by_login ?? chatService?.rooms, roomLogin)
-							: undefined
-
-						if (byId) rooms.push(byId)
-						if (byLogin && !rooms.includes(byLogin)) rooms.push(byLogin)
-						const allRooms = typeof chatService?.rooms?.values === 'function'
-							? chatService.rooms.values()
-							: Object.values(chatService?.rooms ?? {})
-
-						for (const room of allRooms) {
-							if (room && !rooms.includes(room)) rooms.push(room)
-						}
-						for (const room of rooms) {
-							title = titleFromBadgeEntry(lookup(room.badges, targetId), version)
-							if (title) break
-						}
-					}
-					if (!title) {
-						title = titleFromBadgeEntry(lookup(badgeService.twitch_badges, targetId), version)
-					}
-				}
-
+			if (!title && (!provider || provider === 'twitch')) {
+				title = titleFromBadgeEntry(
+					badgeService?.getTwitchBadge?.(targetId, version, roomId || undefined, roomLogin || undefined),
+					version
+				)
 				if (!title) {
-					title = titleFromBadgeEntry(lookup(badgeService.badges, targetId), version)
+					const chatService = ffz.resolve?.('chat')
+					const rooms = []
+					const byId = roomId ? lookup(chatService?.rooms, roomId) : undefined
+					const byLogin = roomLogin
+						? lookup(chatService?.rooms_by_login ?? chatService?.rooms, roomLogin)
+						: undefined
+
+					if (byId) rooms.push(byId)
+					if (byLogin && !rooms.includes(byLogin)) rooms.push(byLogin)
+					const allRooms = typeof chatService?.rooms?.values === 'function'
+						? chatService.rooms.values()
+						: Object.values(chatService?.rooms ?? {})
+
+					for (const room of allRooms) {
+						if (room && !rooms.includes(room)) rooms.push(room)
+					}
+					for (const room of rooms) {
+						title = titleFromBadgeEntry(lookup(room.badges, targetId), version)
+						if (title) break
+					}
 				}
+				if (!title) {
+					title = titleFromBadgeEntry(lookup(badgeService?.twitch_badges, targetId), version)
+				}
+			}
+
+			if (!title) {
+				title = titleFromBadgeEntry(lookup(badgeService?.badges, targetId), version)
 			}
 		}
 

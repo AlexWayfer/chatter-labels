@@ -23,6 +23,12 @@ export class Chat {
 			usernameSelector: '.chat-line__username'
 		},
 		{
+			name: 'vod',
+			containerSelector: '.video-chat__message-list-wrapper',
+			messageSelector: '.vod-message',
+			usernameSelector: '.video-chat__message-author'
+		},
+		{
 			name: 'whispers',
 			containerSelector: '.whispers-inbox__list-items, .whispers-threads-box__scrollable-area',
 			messageSelector: '.whispers-list-item',
@@ -184,10 +190,17 @@ export class Chat {
 			return resolved
 		}
 		if (this.#kind.resolveUserEachRender) return undefined
-		const fallback = target.dataset.userId ??
-			(this.#kind.usernameSelector
-				? element.closest(ChatterCard.CARD_SELECTOR)?.dataset.userId
-				: undefined)
+		const username = this.#kind.usernameSelector
+			? element.querySelector(this.#kind.usernameSelector)
+			: null
+		const userHolder = username?.closest('[data-user-id]')
+		const innerUserId = userHolder && element.contains(userHolder)
+			? userHolder.dataset.userId
+			: undefined
+		const cardUserId = this.#kind.usernameSelector
+			? element.closest(ChatterCard.CARD_SELECTOR)?.dataset.userId
+			: undefined
+		const fallback = target.dataset.userId ?? innerUserId ?? cardUserId
 
 		if (fallback) this.#resolvedUserIds.set(target, fallback)
 		return fallback
