@@ -77,7 +77,17 @@ export function createBestLogsClient(user, channel, twitch, signal, onProgress =
 			if (!owner) throw new Error('Twitch channel not found.')
 			const matches = []
 			const inspected = new Set()
-			const result = () => ({ count: matches.length, checked: inspected.size, messages: matches })
+			const sortMessages = () => [...matches].sort((first, second) => {
+				const firstTime = Date.parse(first?.timestamp)
+				const secondTime = Date.parse(second?.timestamp)
+				const hasFirstTime = Number.isFinite(firstTime)
+				const hasSecondTime = Number.isFinite(secondTime)
+
+				if (hasFirstTime && hasSecondTime) return secondTime - firstTime
+				if (hasFirstTime !== hasSecondTime) return hasSecondTime ? 1 : -1
+				return 0
+			})
+			const result = () => ({ count: matches.length, checked: inspected.size, messages: sortMessages() })
 			let requestDelay = 400
 			const search = async url => {
 				let retried = false
@@ -116,7 +126,7 @@ export function createBestLogsClient(user, channel, twitch, signal, onProgress =
 			let totalRequests = queries.size
 			let reportedMatches = 0
 			const reportProgress = () => {
-				const messages = matches.length !== reportedMatches ? matches : undefined
+				const messages = matches.length !== reportedMatches ? sortMessages() : undefined
 
 				reportedMatches = matches.length
 				return onProgress({

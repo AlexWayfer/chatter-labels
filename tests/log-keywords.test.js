@@ -618,3 +618,38 @@ test('BestLogs rejects empty keywords and stops requests when the check is abort
 	await assert.rejects(client.countMessages(['hello', 'hey']), /Check finished/)
 	assert.equal(requests, 2, 'stop after channel lookup and the cancelled sample request')
 })
+
+test('searchMessages sorts matched messages from newest to oldest across keywords', async () => {
+	const progressSnapshots = []
+	const responses = {
+		first: [
+			{ id: '1', text: 'first newest', timestamp: '2026-11-10T12:00:00Z', tags: { 'user-id': '42', 'room-id': '99' } },
+			{ id: '2', text: 'first oldest', timestamp: '2026-11-01T12:00:00Z', tags: { 'user-id': '42', 'room-id': '99' } },
+			{ id: '3', text: 'first undated', tags: { 'user-id': '42', 'room-id': '99' } }
+		],
+		second: [
+			{ id: '4', text: 'second newer', timestamp: '2026-11-09T12:00:00+03:00', tags: { 'user-id': '42', 'room-id': '99' } },
+			{ id: '5', text: 'second invalid', timestamp: 'not-a-date', tags: { 'user-id': '42', 'room-id': '99' } },
+			{ id: '6', text: 'second middle', timestamp: '2026-11-05T12:00:00Z', tags: { 'user-id': '42', 'room-id': '99' } }
+		]
+	}
+	const context = {
+		user: { id: '42' },
+		channel: { login: 'example' },
+		signal: new AbortController().signal,
+		URL,
+		URLSearchParams,
+		twitch: { gql: async () => ({ user: { id: '99' } }) },
+		fetch: async url => Response.json({ messages: responses[url.searchParams.get('q')] ?? [] })
+	}
+	const client = runInNewContext(`(${createBestLogsClient.toString()})(user, channel, twitch, signal, onProgress)`, {
+		...context,
+		onProgress: progress => {
+			if (progress.messages) progressSnapshots.push(Array.from(progress.messages, entry => entry.id))
+		}
+	})
+	const result = await client.searchMessages(['first', 'second'])
+
+	assert.deepEqual(Array.from(result.messages, entry => entry.id), ['1', '4', '6', '2', '3', '5'])
+	assert.deepEqual(progressSnapshots.at(-1), ['1', '4', '6', '2', '3', '5'])
+})
