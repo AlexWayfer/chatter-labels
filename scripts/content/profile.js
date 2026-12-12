@@ -85,7 +85,8 @@ export class Profile {
 		if (version !== this.#version || !anchor.isConnected) return
 		if (!response) throw new Error(`Profile user not found: ${login}`)
 		const user = User.fromTwitch(response)
-		const control = await LabelsControl.create(user, this.#mainStorage)
+		const channel = { id: response.id, login: response.login }
+		const control = await LabelsControl.create(user, this.#mainStorage, null, channel)
 
 		try {
 			if (version !== this.#version || !anchor.isConnected) return

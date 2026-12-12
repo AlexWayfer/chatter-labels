@@ -1,6 +1,7 @@
 import { logger } from '../logger.js'
 import { User } from '../models/user.js'
 import { TwitchAPI } from '../twitch/api.js'
+import { resolveTwitchChatChannel } from './channel-resolver.js'
 import { LabelsControl } from './labels-control.js'
 
 function loginFromHref(href) {
@@ -159,6 +160,7 @@ export class VodMessageMenu {
 	}
 
 	async #loadPopup({ version, rect, toggleButton, vodMessage, isReply, userId, login, username }) {
+		const channelPromise = resolveTwitchChatChannel(vodMessage.ownerDocument.location?.href)
 		let user
 
 		if (userId) {
@@ -180,7 +182,7 @@ export class VodMessageMenu {
 			return
 		}
 
-		const control = await LabelsControl.create(user, this.#mainStorage, 'chat')
+		const control = await LabelsControl.create(user, this.#mainStorage, 'chat', channelPromise)
 
 		if (version !== this.#version || this.#destroyed) {
 			control.destroy()

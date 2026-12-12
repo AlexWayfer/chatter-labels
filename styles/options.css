@@ -1028,10 +1028,15 @@ body {
 							font-weight: 600;
 						}
 
-						.assigned-at {
+						.assigned-at,
+						.assigned-channel {
 							font-size: 0.75rem;
 							color: var(--on-surface-variant);
 							user-select: none;
+
+							strong {
+								font-weight: 600;
+							}
 						}
 
 						.assignment-comment {

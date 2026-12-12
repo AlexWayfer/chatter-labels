@@ -22,6 +22,7 @@ mountMessageUserIdBridge('test')
 
 const fetchMock = mock.method(globalThis, 'fetch', async url => new Response(await readFile(url)))
 const { Chat } = await import('../scripts/content/chat.js')
+const { clearChannelCache } = await import('../scripts/content/channel-resolver.js')
 const { TwitchAPI } = await import('../scripts/twitch/api.js')
 const { VodMessageMenu } = await import('../scripts/content/vod-message-menu.js')
 
@@ -37,6 +38,7 @@ afterEach(() => {
 	chat?.destroy()
 	chat = null
 	document.body.replaceChildren()
+	clearChannelCache()
 	mock.restoreAll()
 })
 
@@ -64,6 +66,7 @@ const createStorage = () => {
 
 test('adds Edit Labels to the VOD message actions menu, opens an anchored popup, and survives message removal', async () => {
 	const { storage, subscriptions } = createStorage()
+	mock.method(TwitchAPI, 'fetchVideoChannel', async () => ({ id: '26819117', login: 'vod_owner' }))
 	const lookup = mock.method(TwitchAPI, 'fetchUser', async () => {
 		throw new Error('fetchUser should not be called when fiber provides user ID')
 	})
@@ -223,6 +226,7 @@ test('adds Edit Labels to the VOD message actions menu, opens an anchored popup,
 
 test('resolves FrankerFaceZ reply rows and nickname overrides, and coexists with other extension copies', async () => {
 	const { storage } = createStorage()
+	mock.method(TwitchAPI, 'fetchVideoChannel', async () => ({ id: '26819117', login: 'vod_owner' }))
 
 	document.body.innerHTML = `
 		<div class="video-chat__message-list-wrapper">
@@ -298,6 +302,7 @@ test('resolves FrankerFaceZ reply rows and nickname overrides, and coexists with
 	assert.equal(storage.assignments[0].user.id, '222')
 	assert.equal(storage.assignments[0].user.login, 'reply_login')
 	assert.equal(storage.assignments[0].user.username, 'ReplyDisplay')
+	assert.deepEqual(storage.assignments[0].channel, { id: '26819117', login: 'vod_owner' })
 
 	vodMenu.destroy()
 	assert.equal(document.querySelectorAll('[data-chatter-labels-ext="test"]').length, 0)

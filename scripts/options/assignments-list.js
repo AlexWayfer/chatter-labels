@@ -215,6 +215,11 @@ export class AssignmentsList {
 			row.assignment = assignment
 			row.element.querySelector('.username').textContent = assignment.user.formattedUsername
 			row.element.querySelector('.assigned-at').textContent = assignment.formattedAssignedAt
+			const channelElement = row.element.querySelector('.assigned-channel')
+			const channel = assignment.formattedChannel
+
+			channelElement.querySelector('strong').textContent = channel ? `@${channel}` : ''
+			channelElement.hidden = !channel
 			if (comment.value === row.savedComment) {
 				comment.value = assignment.comment
 				if (row.savedComment !== assignment.comment) {

@@ -1,6 +1,7 @@
 import { logger } from '../logger.js'
 import { User } from '../models/user.js'
 import { TwitchAPI } from '../twitch/api.js'
+import { resolveTwitchChatChannel } from './channel-resolver.js'
 import { LabelsControl } from './labels-control.js'
 
 const claimedKey = `chatterLabels${chrome.runtime.id}`
@@ -30,13 +31,14 @@ export class ChatterCard {
 	}
 
 	static async create(element, mainStorage) {
+		const channelPromise = resolveTwitchChatChannel(element.ownerDocument.location?.href)
 		const userInfo = await this.#fetchUserInfo(element)
 
 		if (!element.isConnected) return
 		element.dataset.userId = userInfo.id
 		element.dispatchEvent(new Event('chatter-labels:user-id', { bubbles: true }))
 
-		const control = await LabelsControl.create(userInfo, mainStorage, 'chat')
+		const control = await LabelsControl.create(userInfo, mainStorage, 'chat', channelPromise)
 
 		if (!element.isConnected) {
 			control.destroy()

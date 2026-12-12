@@ -19,6 +19,38 @@ export class TwitchAPI {
 		return json.data.user
 	}
 
+	static async fetchUserById(id) {
+		const response = await fetch('https://gql.twitch.tv/gql', {
+			method: 'POST',
+			headers: { 'Client-Id': this.#CLIENT_ID },
+			body: JSON.stringify({
+				query: 'query($id: ID!) { user(id: $id, lookupType: ALL) { id login displayName } }',
+				variables: { id }
+			})
+		})
+		const json = await response.json()
+
+		logger.debug('Twitch fetchUserById response json = ', json)
+
+		return json.data?.user ?? null
+	}
+
+	static async fetchVideoChannel(id) {
+		const response = await fetch('https://gql.twitch.tv/gql', {
+			method: 'POST',
+			headers: { 'Client-Id': this.#CLIENT_ID },
+			body: JSON.stringify({
+				query: 'query($id: ID!) { video(id: $id) { owner { id login } } }',
+				variables: { id }
+			})
+		})
+		const json = await response.json()
+
+		logger.debug('Twitch fetchVideoChannel response json = ', json)
+
+		return json.data?.video?.owner ?? null
+	}
+
 	static async fetchUsers(usernames) {
 		if (!usernames.length) return []
 

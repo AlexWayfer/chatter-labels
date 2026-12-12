@@ -6,6 +6,7 @@ import {
 } from '../models/badge-collapse.js'
 import { User } from '../models/user.js'
 import { ChatMessage } from './chat-message.js'
+import { resolveLurkologyChannel } from './channel-resolver.js'
 import { LabelsControl } from './labels-control.js'
 import { logger } from '../logger.js'
 
@@ -203,9 +204,10 @@ export class Lurkology {
 		this.#card = card
 		const request = {}
 		const user = this.assignments.find(assignment => assignment.user.id == this.#selectedUser.id)?.user ?? this.#selectedUser
+		const channelPromise = resolveLurkologyChannel(card.ownerDocument.location?.href)
 
 		this.#request = request
-		LabelsControl.create(user, this.#storage).then(control => {
+		LabelsControl.create(user, this.#storage, null, channelPromise).then(control => {
 			if (this.#destroyed || this.#request !== request || !card.isConnected) {
 				control.destroy()
 				return

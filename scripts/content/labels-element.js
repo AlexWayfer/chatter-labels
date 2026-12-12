@@ -15,6 +15,8 @@ const
 export class LabelsElement {
 	#user
 	#source
+	#channel = null
+	#channelPromise = null
 	#mainStorage
 	#labels
 	#assignments
@@ -31,7 +33,7 @@ export class LabelsElement {
 	#scriptAccessEnabled = null
 	#scriptAccessRequested = false
 
-	static async create(user, mainStorage, source = null) {
+	static async create(user, mainStorage, source = null, channel = null) {
 		const
 			labels = await mainStorage.get('labels'),
 			assignments = await this.#syncUser(
@@ -40,7 +42,7 @@ export class LabelsElement {
 				await mainStorage.get('assignments')
 			)
 
-		return new this(user, mainStorage, labels, assignments, source)
+		return new this(user, mainStorage, labels, assignments, source, channel)
 	}
 
 	static async #syncUser(user, mainStorage, assignments) {
@@ -75,9 +77,28 @@ export class LabelsElement {
 		return updatedAssignments
 	}
 
-	constructor(user, mainStorage, labels, assignments, source = null) {
+	constructor(user, mainStorage, labels, assignments, source = null, channel = null) {
 		this.#user = user
 		this.#source = source
+		if (channel && typeof channel.then === 'function') {
+			const pending = channel.then(
+				value => {
+					if (this.#channelPromise === pending) {
+						this.#channel = value ?? null
+						this.#channelPromise = null
+					}
+					return this.#channel
+				},
+				() => {
+					if (this.#channelPromise === pending) this.#channelPromise = null
+					return null
+				}
+			)
+
+			this.#channelPromise = pending
+		} else {
+			this.#channel = channel ?? null
+		}
 		this.#mainStorage = mainStorage
 		this.#labels = labels
 		this.#assignments = assignments
@@ -205,7 +226,14 @@ export class LabelsElement {
 		labelElement.querySelector('.icon').src = label.icon
 		labelElement.querySelector('.name').textContent = label.name
 
+		const metaElement = labelElement.querySelector('.assignment-meta')
+		const channelElement = labelElement.querySelector('.assigned-channel')
+		const channel = assignment?.formattedChannel ?? ''
+
+		metaElement.hidden = !assignment
 		labelElement.querySelector('.assigned-at').textContent = assignment?.formattedAssignedAt ?? ''
+		channelElement.querySelector('strong').textContent = channel ? `@${channel}` : ''
+		channelElement.hidden = !channel
 		const fieldset = labelElement.querySelector('fieldset')
 
 		fieldset.querySelector('.chatter-labels-check').hidden = !label.script?.trim()
@@ -409,6 +437,7 @@ export class LabelsElement {
 		this.#setSaving(true)
 
 		try {
+			const resolvedChannel = this.#channelPromise ? await this.#channelPromise : this.#channel
 			const shownLabelIds = new Set(Array.from(
 				this.#formFieldsetsElement.querySelectorAll('input[name="label"]'),
 				checkbox => String(checkbox.value)
@@ -439,12 +468,25 @@ export class LabelsElement {
 						this.#assignments.find(
 							assignment => assignment.user.id == this.#user.id && assignment.label.id == labelId
 						)
+					let channel = existing ? existing.channel : resolvedChannel
+
+					if (existing?.channel && resolvedChannel) {
+						if (existing.channel.id && resolvedChannel.id &&
+							String(existing.channel.id) === String(resolvedChannel.id) &&
+							resolvedChannel.login && existing.channel.login !== resolvedChannel.login) {
+							channel = { id: existing.channel.id, login: resolvedChannel.login }
+						} else if (!existing.channel.id && existing.channel.login &&
+							existing.channel.login === resolvedChannel.login && resolvedChannel.id) {
+							channel = resolvedChannel
+						}
+					}
 
 					newAssignments.push(new Assignment({
 						user: this.#user,
 						label,
 						assignedAt: existing?.assignedAt ?? assignedAtFallback,
-						comment
+						comment,
+						channel
 					}))
 				}
 

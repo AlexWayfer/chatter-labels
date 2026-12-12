@@ -14,8 +14,8 @@ export class LabelsControl {
 	#subscriptions = []
 	#onKeyDown
 
-	static async create(user, mainStorage, source = null) {
-		const editor = await LabelsElement.create(user, mainStorage, source)
+	static async create(user, mainStorage, source = null, channel = null) {
+		const editor = await LabelsElement.create(user, mainStorage, source, channel)
 
 		try {
 			const [labels, assignments] = await Promise.all([

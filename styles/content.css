@@ -501,7 +501,6 @@
 					display: block;
 					box-sizing: border-box;
 					width: 100%;
-					margin-top: 4px;
 					padding: 4px;
 					border: 1px solid var(--color-border-base);
 					border-radius: 4px;
@@ -517,6 +516,10 @@
 					font-size: var(--font-size-base);
 					line-height: var(--line-height-body);
 
+					&.comment {
+						padding: 0 2px 6px 22px;
+					}
+
 					input[type="checkbox"] {
 						margin-right: 4px;
 					}
@@ -528,9 +531,15 @@
 						vertical-align: middle;
 					}
 
-					.assigned-at {
+					.assignment-meta {
+						display: block;
+						margin: 4px 0 0 20px;
 						color: var(--color-text-alt-2);
 						font-size: 0.8em;
+
+						.assigned-channel strong {
+							font-weight: 600;
+						}
 					}
 				}
 			}

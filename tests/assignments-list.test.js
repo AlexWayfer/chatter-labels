@@ -301,3 +301,43 @@ test('suggests existing comments for the current label in both add and edit fiel
 	rowComment.dispatchEvent(new window.Event('focus'))
 	assert.deepEqual(Array.from(rowMenu.children, item => item.textContent), ['Other label note'])
 })
+
+test('renders assignment channel when present and hides it when absent', () => {
+	const element = document.querySelector('template#label').content.cloneNode(true).querySelector('.assignments')
+
+	document.body.append(element)
+	const friend = { id: 'friend', name: 'Friend' }
+	const storage = {
+		assignments: [
+			{
+				user: { id: '1', username: 'One', login: 'one', formattedUsername: 'One' },
+				label: friend,
+				assignedAt: '2026-12-01T00:00:00Z',
+				formattedAssignedAt: '01.12.2026',
+				formattedChannel: 'forsen',
+				comment: ''
+			},
+			{
+				user: { id: '2', username: 'Two', login: 'two', formattedUsername: 'Two' },
+				label: friend,
+				assignedAt: '2026-12-02T00:00:00Z',
+				formattedAssignedAt: '02.12.2026',
+				formattedChannel: '',
+				comment: ''
+			}
+		],
+		subscribe() {
+			return () => {}
+		}
+	}
+
+	new AssignmentsList(element, storage, friend, storage.assignments)
+
+	const channels = Array.from(element.querySelectorAll('li .assigned-channel'))
+
+	assert.equal(channels[0].textContent, 'on @forsen')
+	assert.equal(channels[0].querySelector('strong').textContent, '@forsen')
+	assert.equal(channels[0].hidden, false)
+	assert.equal(channels[1].querySelector('strong').textContent, '')
+	assert.equal(channels[1].hidden, true)
+})
