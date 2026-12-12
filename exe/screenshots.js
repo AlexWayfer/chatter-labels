@@ -167,7 +167,7 @@ try {
 	assert.equal(await absentStatus.isVisible(), true)
 	assert.equal(await absentStatus.textContent(), 'Absent')
 	// Match the overview framing of the store screenshot without changing product styles.
-	await page.addStyleTag({ content: 'html { zoom: 0.46; }' })
+	await page.addStyleTag({ content: 'html { zoom: 0.35; }' })
 	await page.evaluate(async () => {
 		await document.fonts.ready
 		await Promise.all([...document.images].map(image => image.decode()))
@@ -224,7 +224,9 @@ try {
 			userId: cardFixture.user.id,
 			username: cardFixture.user.displayName,
 			login: cardFixture.user.login,
-			assignedAt: cardFixture.assignedAt
+			assignedAt: cardFixture.assignedAt,
+			channel: cardFixture.channel,
+			comment: cardFixture.comments?.[labelId] ?? ''
 		}))
 	}
 
@@ -253,7 +255,8 @@ try {
 	assert.equal(await checkPopup.locator('input[name="label"]').count(), data.labels.length)
 	await checkedLabel.locator('.check-result:not([hidden])').waitFor()
 	assert.equal(await checkedLabel.locator('.check-result').textContent(), 'Yes')
-	assert.equal(await checkedLabel.locator('.check-label').isVisible(), false)
+	assert.equal(await checkedLabel.locator('.check-label').isVisible(), true)
+	assert.equal(await checkedLabel.locator('.check-label').textContent(), 'Retry')
 	assert.deepEqual(await checkPopup.locator('input[name="label"]:checked').evaluateAll(
 		inputs => inputs.map(input => input.value)
 	), cardFixture.assignedLabels)
