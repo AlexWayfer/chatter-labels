@@ -12,6 +12,8 @@ function setup(t, selector) {
 	const element = window.document.querySelector(selector)
 	const button = element.querySelector('button[type="submit"]')
 
+	button.disabled = false
+
 	return { element, button, form: new Form(element) }
 }
 

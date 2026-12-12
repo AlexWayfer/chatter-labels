@@ -152,6 +152,10 @@ export class AssignmentsList {
 		return newAssignments
 	}
 
+	hasPendingChanges() {
+		return !!this.#textarea.value.trim() || this.takePendingComments().size > 0
+	}
+
 	takePendingComments() {
 		const updates = new Map()
 
@@ -172,6 +176,13 @@ export class AssignmentsList {
 		if (this.#unknownNicknames.length) {
 			this.#toastError.show(`Unknown nicknames: ${this.#unknownNicknames.join(', ')}`)
 		}
+		this.#notifyPendingChange()
+	}
+
+	#notifyPendingChange() {
+		const EventClass = this.#element.ownerDocument.defaultView?.Event ?? Event
+
+		this.#element.dispatchEvent(new EventClass('assignments-pending-change', { bubbles: true }))
 	}
 
 	get #removing() {
@@ -246,6 +257,7 @@ export class AssignmentsList {
 			'scrollable',
 			this.#listElement.scrollHeight > this.#listElement.clientHeight
 		)
+		this.#notifyPendingChange()
 	}
 
 	#createRow(assignment) {

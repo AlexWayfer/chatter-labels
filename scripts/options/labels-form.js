@@ -45,6 +45,7 @@ export class LabelsForm extends Form {
 		this.#fieldsetsElement = this._element.querySelector('.fieldsets')
 		this.#fieldsetTemplate = this._element.querySelector('template#label')
 		this.#scriptAccess = new UserScriptsNotice(this._element.querySelector('.user-scripts-notice'))
+		this._updateSubmitButton()
 
 		const reducedMotion = this.#fieldsetsElement.ownerDocument.defaultView.matchMedia('(prefers-reduced-motion: reduce)')
 		const animationDuration = 200
@@ -81,6 +82,7 @@ export class LabelsForm extends Form {
 					}
 					this.#moveLabel(item, oldDraggableIndex)
 				}
+				this._updateSubmitButton()
 			}
 		})
 		reducedMotion.addEventListener('change', () => {
@@ -129,6 +131,11 @@ export class LabelsForm extends Form {
 		this._element.addEventListener('input', _event => {
 			this.#validateUniqueNames()
 			this.#updateScriptAccess()
+			this._updateSubmitButton()
+		})
+
+		this._element.addEventListener('assignments-pending-change', () => {
+			this._updateSubmitButton()
 		})
 
 		this._element.querySelector('form[name="labels"]').addEventListener('submit', event => {
@@ -187,6 +194,7 @@ export class LabelsForm extends Form {
 				this.#scriptEditors.get(fieldsetElement).replace(example.script)
 				updateScriptStatus()
 				this.#updateScriptAccess()
+				this._updateSubmitButton()
 			})
 		}
 
@@ -258,11 +266,13 @@ export class LabelsForm extends Form {
 			this.#updateDragHandles()
 			this.#updateScriptAccess()
 			this.#validateUniqueNames()
+			this._updateSubmitButton()
 
 			await labelTransitionsFinished(fieldsetElement)
 			fieldsetElement.remove()
 			this.#scriptEditors.get(fieldsetElement)?.destroy()
 			this.#scriptEditors.delete(fieldsetElement)
+			this._updateSubmitButton()
 		})
 
 		fieldsetElement.classList.toggle('label-entering', animate)
@@ -283,6 +293,7 @@ export class LabelsForm extends Form {
 		this.#scriptEditors.set(fieldsetElement, new ScriptEditor(script))
 		this.#updateDragHandles()
 		this.#updateScriptAccess()
+		this._updateSubmitButton()
 
 		if (animate) {
 			labelTransitionsFinished(fieldsetElement).then(() => fieldsetElement.classList.remove('label-entering'))
@@ -315,6 +326,7 @@ export class LabelsForm extends Form {
 		const before = fieldsets[destination + Number(index < destination)] ?? null
 
 		this.#fieldsetsElement.insertBefore(fieldset, before)
+		this._updateSubmitButton()
 	}
 
 	#updateDragHandles() {
@@ -338,6 +350,7 @@ export class LabelsForm extends Form {
 		this.#labels.forEach(label => this.add(label))
 		this.#renderedLabels = this.#readFieldsetLabels().map(label => label.toJSON())
 		this.#updateScriptAccess()
+		this._updateSubmitButton()
 	}
 
 	#readFieldsetLabels() {
@@ -350,10 +363,18 @@ export class LabelsForm extends Form {
 		))
 	}
 
+	get _canSave() {
+		return (
+			!this._element.classList.contains('loading') &&
+			!this._element.classList.contains('error') &&
+			this.#hasUnsavedChanges()
+		)
+	}
+
 	#hasUnsavedChanges() {
 		if (!this.#renderedLabels) return false
 		if (this._element.querySelector('.label-removing')) return true
-		if (this.#fieldsets.some(fieldset => fieldset.querySelector('.add-assignments textarea')?.value.trim())) {
+		if (this.#fieldsets.some(fieldset => this.#assignmentsLists.get(fieldset)?.hasPendingChanges())) {
 			return true
 		}
 
@@ -389,10 +410,12 @@ export class LabelsForm extends Form {
 			this.#assignments = await this.#mainStorage.get('assignments')
 			this.#renderLabels()
 			this._element.classList.remove('loading')
+			this._updateSubmitButton()
 		} catch (error) {
 			this._element.classList.remove('loading')
 			this._element.classList.add('error')
 			this._element.querySelector('.error-notice').textContent = error.message
+			this._updateSubmitButton()
 		}
 	}
 

@@ -34,6 +34,9 @@ export class IconField {
 			}
 
 			this.#valueInput.value = dataUrl
+			const EventClass = this.#valueInput.ownerDocument.defaultView?.Event ?? Event
+
+			this.#valueInput.dispatchEvent(new EventClass('input', { bubbles: true }))
 			this.#updatePreview()
 			this.#fillEmptyName(file)
 		} catch {

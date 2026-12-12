@@ -209,8 +209,9 @@ test('keeps unsaved label drafts on external label updates and preserves remote 
 	const container = document.querySelector('.labels').cloneNode(true)
 	const submitButton = container.querySelector('form[name="labels"] button[type="submit"]')
 
-	submitButton.disabled = false
 	submitButton.classList.remove('saved', 'saving')
+
+	submitButton.disabled = false
 
 	document.body.append(container)
 	window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true })
@@ -293,8 +294,9 @@ test('saves labels, pending assignments, and edited assignment comments on Ctrl-
 	const container = document.querySelector('.labels').cloneNode(true)
 	const submitButton = container.querySelector('form[name="labels"] button[type="submit"]')
 
-	submitButton.disabled = false
 	submitButton.classList.remove('saved', 'saving')
+
+	submitButton.disabled = false
 
 	document.body.append(container)
 	window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true })
@@ -311,8 +313,11 @@ test('saves labels, pending assignments, and edited assignment comments on Ctrl-
 		const fieldset = container.querySelector('.fieldsets fieldset')
 
 		fieldset.querySelector('input[name="name"]').value = 'Close Friend'
+		fieldset.querySelector('input[name="name"]').dispatchEvent(new window.Event('input', { bubbles: true }))
 		fieldset.querySelector('.add-assignments textarea').value = 'NewChatter'
+		fieldset.querySelector('.add-assignments textarea').dispatchEvent(new window.Event('input', { bubbles: true }))
 		fieldset.querySelector('.assignment-comment input[name="comment"]').value = 'Updated comment'
+		fieldset.querySelector('.assignment-comment input[name="comment"]').dispatchEvent(new window.Event('input', { bubbles: true }))
 
 		const blockedDialog = document.querySelector('dialog.confirm')
 
@@ -348,6 +353,100 @@ test('saves labels, pending assignments, and edited assignment comments on Ctrl-
 		assert.equal(storage.data.assignments.length, 2)
 		assert.equal(storage.data.assignments[0].comment, 'Updated comment')
 		assert.equal(storage.data.assignments[1].user.login, 'newchatter')
+	} finally {
+		container.remove()
+	}
+})
+
+test('disables Save when there are no unsaved changes and enables it on edits', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] })
+	const subscriptions = new Map()
+	const storage = {
+		data: {
+			labels: [{
+				id: 'friend',
+				name: 'Friend',
+				icon: 'data:image/svg+xml,<svg/>',
+				enabled: true,
+				script: ''
+			}],
+			assignments: [new Assignment({
+				user: { id: 'existing', username: 'Existing', login: 'existing' },
+				label: { id: 'friend', name: 'Friend' },
+				assignedAt: '2026-12-01T10:00:00.000Z',
+				comment: 'Old'
+			})]
+		},
+		async get(key) {
+			return structuredClone(this.data[key])
+		},
+		async set(key, value) {
+			this.data[key] = value
+			for (const callback of subscriptions.get(key) ?? []) callback(value)
+		},
+		async update(key, updater) {
+			const next = updater(await this.get(key))
+
+			await this.set(key, next)
+			return next
+		},
+		subscribe(key, callback) {
+			const callbacks = subscriptions.get(key) ?? new Set()
+
+			callbacks.add(callback)
+			subscriptions.set(key, callbacks)
+			return () => callbacks.delete(callback)
+		}
+	}
+	const container = document.querySelector('.labels').cloneNode(true)
+	const submitButton = container.querySelector('form[name="labels"] button[type="submit"]')
+
+	submitButton.classList.remove('saved', 'saving')
+
+	document.body.append(container)
+	window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true })
+	const form = new LabelsForm(container, storage, { subscribe() {} })
+
+	try {
+		assert.equal(submitButton.disabled, true)
+		await setImmediate()
+		assert.equal(submitButton.disabled, true, 'Save stays disabled right after loading')
+
+		const fieldset = container.querySelector('.fieldsets fieldset')
+		const nameInput = fieldset.querySelector('input[name="name"]')
+		const commentInput = fieldset.querySelector('.assignment-comment input[name="comment"]')
+
+		nameInput.value = 'Edited'
+		nameInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		assert.equal(submitButton.disabled, false, 'editing a label field enables Save')
+
+		nameInput.value = 'Friend'
+		nameInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		assert.equal(submitButton.disabled, true, 'reverting the edit disables Save again')
+
+		commentInput.value = 'New comment'
+		commentInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		assert.equal(submitButton.disabled, false, 'editing an assignment comment enables Save')
+
+		commentInput.value = 'Old'
+		commentInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		assert.equal(submitButton.disabled, true, 'reverting the comment disables Save again')
+
+		commentInput.value = 'Saved comment'
+		commentInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		assert.equal(submitButton.disabled, false)
+		await form._save()
+		assert.equal(submitButton.classList.contains('saved'), true)
+		assert.equal(submitButton.disabled, true)
+		t.mock.timers.tick(1500)
+		assert.equal(submitButton.classList.contains('saved'), false)
+		assert.equal(submitButton.disabled, true, 'Save stays disabled after Saved! fades when nothing changed')
+
+		container.querySelector('button.add').click()
+		assert.equal(submitButton.disabled, false, 'adding a draft label enables Save')
+		container.querySelector('.fieldsets fieldset button.delete').click()
+		await setImmediate()
+		assert.equal(submitButton.disabled, true, 'removing the unsaved draft disables Save again')
 	} finally {
 		container.remove()
 	}
