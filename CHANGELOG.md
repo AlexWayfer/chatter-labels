@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8 (2026-12-12)
+
+*   Show chatter labels and add the label editor action in Twitch VOD chat replays.
+*   Show chatter labels in Lurkology reply threads.
+*   Collapse excess chat badges and labels behind an expandable `+N` counter.
+*   Make the chatter labels popup draggable across the page and keep its Save button visible inside the viewport.
+*   Record and display the channel where each label was assigned.
+*   Add comment autocomplete for label assignments.
+*   Allow retrying completed label check scripts, make per-label check buttons smaller, and align them with the comment input.
+*   Query lower, capitalized, and uppercase variants for non-ASCII BestLogs keywords and sort `searchMessages` results from newest to oldest.
+*   Disable the Save button on the options page until there are unsaved changes.
+*   Preserve the `ETag` returned by GitHub Gist `PATCH` responses.
+*   Keep chatter label icons from wrapping apart from usernames.
+*   Improve isolation when running multiple copies of the extension side by side and fix a missing script resource.
+
 ## 1.7 (2026-12-02)
 
 *   Sync labels and assignments from GitHub Gist in the background.
