@@ -187,6 +187,30 @@
 	position-area: bottom span-left;
 }
 
+.chatter-labels-popup[data-chatter-labels-ext][data-chatter-labels-dragged] {
+	position-anchor: none;
+	position-area: none;
+	position-try-fallbacks: none;
+	margin: 0;
+	right: auto;
+	bottom: auto;
+}
+
+.chatter-labels-popup[data-chatter-labels-ext] .labels-heading {
+	cursor: grab;
+	user-select: none;
+	touch-action: none;
+}
+
+.chatter-labels-popup[data-chatter-labels-ext][data-chatter-labels-dragging] {
+	cursor: grabbing;
+	user-select: none;
+
+	.labels-heading {
+		cursor: grabbing;
+	}
+}
+
 [data-chatter-labels-hidden] {
 	display: none !important;
 }
@@ -388,7 +412,6 @@
 						height: 24px;
 						padding-inline: 8px;
 						font-size: 0.85em;
-						border-radius: 4px;
 					}
 				}
 
