@@ -73,10 +73,10 @@ test('log example counts unique messages by the selected author in the current c
 	await assert.rejects(run(example), /Add at least one/)
 	assert.equal(requests.length, 0, 'the empty starter example makes no archive requests')
 	assert.equal(await run(), 3, 'generic searches count every matching message regardless of grammatical person')
-	assert.equal(requests.length, 3)
+	assert.equal(requests.length, 9)
 	assert.equal(requests[0].pathname, '/channelid/99/userid/42/search')
 	assert.deepEqual(Object.fromEntries(requests[0].searchParams), { q: 'видела', jsonBasic: '1', reverse: '1', limit: '500', offset: '0' })
-	assert.deepEqual(requests.map(url => url.searchParams.get('q')), ['видела', 'писала', 'сделала'])
+	assert.deepEqual(requests.map(url => url.searchParams.get('q')), ['видела', 'Видела', 'ВИДЕЛА', 'писала', 'Писала', 'ПИСАЛА', 'сделала', 'Сделала', 'СДЕЛАЛА'])
 	response = { messages: [] }
 	assert.equal(await run(), 0)
 	response = {}
@@ -549,8 +549,43 @@ test('BestLogs matches whole Unicode words and expands masks only within a word'
 	requests.length = 0
 	messages = ['писала и переписала']
 	assert.equal(await client.countMessages(['писала', '*писала', '**писала', ' ПИСАЛА ']), 1)
-	assert.equal(requests.length, 1, 'masks with the same literal search share one query')
-	assert.equal(requests[0].searchParams.get('q'), 'писала', 'the server searches the literal part; whole-word masks are checked locally')
+	assert.equal(requests.length, 3, 'masks with the same literal search share the same case variants')
+	assert.deepEqual(requests.map(url => url.searchParams.get('q')), ['писала', 'Писала', 'ПИСАЛА'], 'non-ASCII searches query lowercase, capitalized, and uppercase variants')
+})
+
+test('BestLogs expands case variants only for non-ASCII queries and deduplicates across them', async () => {
+	const requests = []
+	const archive = [
+		{ id: '1', text: 'Путин прокомментировал что-то', tags: { 'user-id': '42', 'room-id': '99' } },
+		{ id: '2', text: 'ZOV и Я тут', tags: { 'user-id': '42', 'room-id': '99' } }
+	]
+	const context = {
+		user: { id: '42' },
+		channel: { login: 'example' },
+		signal: new AbortController().signal,
+		URL,
+		URLSearchParams,
+		twitch: { gql: async () => ({ user: { id: '99' } }) },
+		fetch: async url => {
+			const q = url.searchParams.get('q')
+
+			requests.push(q)
+			// Simulate case-insensitive ASCII search and case-sensitive Cyrillic search.
+			const matches = archive.filter(entry => {
+				return (/[^\p{ASCII}]/u).test(q)
+					? entry.text.includes(q)
+					: entry.text.toLowerCase().includes(q.toLowerCase())
+			})
+
+			return Response.json({ messages: matches })
+		}
+	}
+	const client = runInNewContext(`(${createBestLogsClient.toString()})(user, channel, twitch, signal)`, context)
+	const result = await client.searchMessages(['ZOV', 'путин*', 'Путин*', 'я'])
+
+	assert.deepEqual(requests, ['zov', 'путин', 'Путин', 'ПУТИН', 'я', 'Я'])
+	assert.equal(result.count, 2)
+	assert.deepEqual(Array.from(result.messages, entry => entry.id), ['2', '1'])
 })
 
 test('BestLogs rejects empty keywords and stops requests when the check is aborted', async () => {

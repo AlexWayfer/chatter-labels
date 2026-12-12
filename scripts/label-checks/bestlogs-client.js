@@ -56,9 +56,18 @@ export function createBestLogsClient(user, channel, twitch, signal, onProgress =
 				if (!parts.some(Boolean)) throw new Error('Each keyword must contain at least one character other than *.')
 
 				patterns.push(new RegExp('^' + parts.join('.*') + '$', 'u'))
-				queries.add(parts.reduce((longest, part) => {
+				const query = parts.reduce((longest, part) => {
 					return part.length > longest.length ? part : longest
-				}, ''))
+				}, '')
+
+				queries.add(query)
+				// Rustlog's q search is case-sensitive for non-ASCII letters (e.g. Cyrillic).
+				if ((/[^\p{ASCII}]/u).test(query)) {
+					const [first, ...rest] = query
+
+					queries.add(first.toUpperCase() + rest.join(''))
+					queries.add(query.toUpperCase())
+				}
 			}
 			const { user: owner } = await twitch.gql(
 				'query($login: String!) { user(login: $login, lookupType: ALL) { id } }',
