@@ -8,6 +8,10 @@ Before adding or changing a control, inspect comparable controls in the project 
 
 Controls styled as buttons, including native `summary` toggles, must match existing buttons in cursor, text selection, borders, spacing, and backgrounds. On the options page, text buttons use the default cursor; do not add `cursor: pointer` to them. Keep the shared border and indicate toggle state through the background, as Add and Remove do. Preserve explicitly requested differences.
 
+## Content script imports
+
+Content scripts are loaded dynamically via `import(chrome.runtime.getURL(...))` in `scripts/content/loader.js`. Whenever you add or import a new module (directly or transitively) from `scripts/content/**`, ensure that file or its directory is listed in `web_accessible_resources` in `manifest.json`. Otherwise Chrome blocks the module load and the entire content script fails to initialize.
+
 ## Personal label check scripts
 
 When updating a personal label check script, include its complete updated JavaScript in one fenced code block in the final reply, ready to paste into the label editor. A file link may supplement the code block. Codex can open file links in the changes panel, where copying both old and new lines can break the script.

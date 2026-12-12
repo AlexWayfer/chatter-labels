@@ -40,6 +40,7 @@
 			"resources": [
 				"pages/content/**",
 				"scripts/comment-autocomplete.js",
+				"scripts/label-checks/check-context.js",
 				"scripts/logger.js",
 				"scripts/models/**",
 				"scripts/storage/**",
