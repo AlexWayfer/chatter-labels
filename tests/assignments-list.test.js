@@ -264,3 +264,40 @@ test('preserves concurrent remote assignments when adding or deleting in Assignm
 	assert.equal(provider.data.assignments.some(item => item.userId === 'one' && item.labelId === 'friend'), false)
 	assert.equal(provider.data.assignments.some(item => item.userId === 'from-tv-2' && item.labelId === 'friend'), true)
 })
+
+test('suggests existing comments for the current label in both add and edit fields', async () => {
+	const friend = { id: 'friend', name: 'Friend' }
+	const other = { id: 'other', name: 'Other' }
+	const fragment = document.querySelector('template#label').content.cloneNode(true)
+	const element = fragment.querySelector('.assignments')
+
+	document.body.append(element)
+	const storage = {
+		assignments: [
+			{ user: { id: '1', username: 'One', login: 'one' }, label: friend, assignedAt: '2026-12-01T00:00:00Z', comment: 'Stream friend' },
+			{ user: { id: '2', username: 'Two', login: 'two' }, label: other, assignedAt: '2026-12-02T00:00:00Z', comment: 'Other label note' }
+		],
+		subscribe() {
+			return () => {}
+		}
+	}
+	const list = new AssignmentsList(element, storage, friend, storage.assignments)
+	const addComment = element.querySelector('.add-assignments input[name="comment"]')
+	const addMenu = element.querySelector('.add-assignments menu.comment-suggestions')
+
+	assert.equal(addComment.autocomplete, 'off')
+	addComment.dispatchEvent(new window.Event('focus'))
+	assert.deepEqual(Array.from(addMenu.children, item => item.textContent), ['Stream friend'])
+
+	list.label = other
+	addComment.dispatchEvent(new window.Event('focus'))
+	assert.deepEqual(Array.from(addMenu.children, item => item.textContent), ['Other label note'])
+
+	const rowComment = element.querySelector('li input[name="comment"]')
+	const rowMenu = element.querySelector('li menu.comment-suggestions')
+
+	assert.equal(rowComment.autocomplete, 'off')
+	rowComment.value = ''
+	rowComment.dispatchEvent(new window.Event('focus'))
+	assert.deepEqual(Array.from(rowMenu.children, item => item.textContent), ['Other label note'])
+})

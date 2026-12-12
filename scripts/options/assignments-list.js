@@ -1,4 +1,6 @@
+import { CommentAutocomplete } from '../comment-autocomplete.js'
 import { Assignment } from '../models/assignment.js'
+import { getCommentSuggestions } from '../models/comment-suggestions.js'
 import { User } from '../models/user.js'
 import { TwitchAPI } from '../twitch/api.js'
 import { confirm } from './confirm-dialog.js'
@@ -20,6 +22,7 @@ export class AssignmentsList {
 	#form
 	#textarea
 	#comment
+	#commentAutocomplete
 	#toastError
 	#copyTimeoutId
 	#unknownNicknames = []
@@ -40,6 +43,11 @@ export class AssignmentsList {
 		this.#form = element.querySelector('form.add-assignments')
 		this.#textarea = this.#form.querySelector('textarea')
 		this.#comment = this.#form.querySelector('input[name="comment"]')
+		this.#commentAutocomplete = new CommentAutocomplete(
+			this.#comment,
+			this.#form.querySelector('menu.comment-suggestions'),
+			query => this.#suggestComments(query)
+		)
 		this.toastAdded = new Toast(this.#form.querySelector('.added'))
 		this.#toastError = new Toast(this.#form.querySelector('.error'))
 
@@ -50,6 +58,7 @@ export class AssignmentsList {
 			if (this.#form.hidden) {
 				this.#textarea.value = ''
 				this.#comment.value = ''
+				this.#commentAutocomplete.close()
 			} else {
 				this.#textarea.focus()
 			}
@@ -75,6 +84,7 @@ export class AssignmentsList {
 
 		this.#unsubscribe = mainStorage.subscribe('assignments', assignments => {
 			if (!this.#listElement.isConnected) {
+				this.#commentAutocomplete.close()
 				this.#unsubscribe()
 				return
 			}
@@ -238,7 +248,14 @@ export class AssignmentsList {
 		const row = { element, assignment, savedComment: assignment.comment }
 		const form = element.querySelector('form')
 
-		form.querySelector('input[name="comment"]').value = assignment.comment
+		const commentInput = form.querySelector('input[name="comment"]')
+
+		commentInput.value = assignment.comment
+		new CommentAutocomplete(
+			commentInput,
+			form.querySelector('menu.comment-suggestions'),
+			query => this.#suggestComments(query)
+		)
 		element.querySelector('details').open = !!assignment.comment
 		form.addEventListener('submit', event => {
 			event.preventDefault()
@@ -375,6 +392,10 @@ export class AssignmentsList {
 		} finally {
 			saveButton.disabled = false
 		}
+	}
+
+	#suggestComments(query) {
+		return this.#label ? getCommentSuggestions(this.#assignments, this.#label.id, query) : []
 	}
 
 	#parseNicknames() {

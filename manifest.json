@@ -39,6 +39,7 @@
 			"matches": ["https://*.twitch.tv/*", "https://lurkology.com/*"],
 			"resources": [
 				"pages/content/**",
+				"scripts/comment-autocomplete.js",
 				"scripts/logger.js",
 				"scripts/models/**",
 				"scripts/storage/**",

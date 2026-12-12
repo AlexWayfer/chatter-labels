@@ -310,8 +310,9 @@ return { text: count + ' of ' + checked + ' candidates', messages };</code></pre
 										</summary>
 										<form>
 											<div class="field label border">
-												<input type="text" name="comment" placeholder=" " aria-label="Assignment comment (optional)" />
+												<input type="text" name="comment" autocomplete="off" placeholder=" " aria-label="Assignment comment (optional)" />
 												<label>Comment (optional)</label>
+												<menu class="comment-suggestions" hidden></menu>
 											</div>
 											<button type="submit" class="transparent circle ripple" aria-label="Save comment" title="Save comment">
 												<i aria-hidden="true">save</i>
@@ -352,10 +353,12 @@ return { text: count + ' of ' + checked + ' candidates', messages };</code></pre
 									<input
 										type="text"
 										name="comment"
+										autocomplete="off"
 										placeholder=" "
 										aria-label="Comment for all added users (optional)"
 									/>
 									<label>Comment for all added users (optional)</label>
+									<menu class="comment-suggestions" hidden></menu>
 								</div>
 								<button type="submit" class="ripple">
 									<i aria-hidden="true">save</i><span>Save</span>

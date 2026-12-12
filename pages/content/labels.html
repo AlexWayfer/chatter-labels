@@ -32,7 +32,14 @@
 			<span class="assigned-at"></span>
 		</label>
 		<label class="comment">
-			<input type="text" name="comment" placeholder="Comment (optional)" aria-label="Comment (optional)" />
+			<input
+				type="text"
+				name="comment"
+				autocomplete="off"
+				placeholder="Comment (optional)"
+				aria-label="Comment (optional)"
+			/>
+			<ul class="comment-suggestions" hidden></ul>
 		</label>
 		<div class="chatter-labels-check" hidden>
 			<button type="button" class="check-label">Check</button>

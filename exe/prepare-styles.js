@@ -21,6 +21,7 @@ const modules = [
 	'elements/grid',
 	'elements/icon',
 	'elements/list',
+	'elements/menu',
 	'elements/navigation',
 	'elements/page',
 	'elements/progress',

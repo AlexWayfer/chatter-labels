@@ -1,5 +1,7 @@
+import { CommentAutocomplete } from '../comment-autocomplete.js'
 import { logger } from '../logger.js'
 import { Assignment } from '../models/assignment.js'
+import { getCommentSuggestions } from '../models/comment-suggestions.js'
 import { UserScriptsNotice } from './user-scripts-notice.js'
 
 const
@@ -23,6 +25,7 @@ export class LabelsElement {
 	#saving = false
 	#savedTimeoutId = null
 	#checks = new Map()
+	#commentAutocompletes = []
 	#destroyed = false
 	#scriptAccess
 	#scriptAccessEnabled = null
@@ -103,8 +106,14 @@ export class LabelsElement {
 		clearTimeout(this.#savedTimeoutId)
 		this.#savedTimeoutId = null
 		this.#scriptAccess.destroy()
+		this.#destroyCommentAutocompletes()
 		this.#checks.clear()
 		this.#subscriptions.forEach(subscription => subscription())
+	}
+
+	#destroyCommentAutocompletes() {
+		for (const autocomplete of this.#commentAutocompletes) autocomplete.destroy()
+		this.#commentAutocompletes = []
 	}
 
 	#renderLabels() {
@@ -116,6 +125,7 @@ export class LabelsElement {
 		for (const [id, check] of this.#checks) {
 			if (!this.#labels.some(label => label.id === id && label.script === check.script)) this.#checks.delete(id)
 		}
+		this.#destroyCommentAutocompletes()
 		this.#formFieldsetsElement.replaceChildren()
 
 		logger.debug('renderLabels this.#assignments = ', this.#assignments)
@@ -179,9 +189,17 @@ export class LabelsElement {
 		commentElement.value = assignment?.comment ?? ''
 		commentElement.disabled = this.#saving || !checkboxElement.checked
 		commentElement.parentElement.hidden = !checkboxElement.checked
+		const commentAutocomplete = new CommentAutocomplete(
+			commentElement,
+			labelElement.querySelector('.comment-suggestions'),
+			query => getCommentSuggestions(this.#assignments, label.id, query)
+		)
+
+		this.#commentAutocompletes.push(commentAutocomplete)
 		checkboxElement.addEventListener('change', () => {
 			commentElement.disabled = this.#saving || !checkboxElement.checked
 			commentElement.parentElement.hidden = !checkboxElement.checked
+			if (!checkboxElement.checked) commentAutocomplete.close()
 		})
 
 		labelElement.querySelector('.icon').src = label.icon
