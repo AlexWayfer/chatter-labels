@@ -416,3 +416,148 @@ test('resolves VOD chat authors from React messageContext and badges from schema
 		window.close()
 	}
 })
+
+test('resolves committed message and badge props after an in-place update followed by an ancestor bailout', () => {
+	const { window } = new JSDOM('', { runScripts: 'outside-only' })
+
+	try {
+		mountIn(window)
+		window.document.body.innerHTML = `
+			<div class="chat-input-tray__open">
+				<div class="chat-line__message">
+					<span class="chat-line__message--badges">
+						<button data-a-target="chat-badge"><img class="chat-badge"></button>
+					</span>
+					<span class="chat-line__username">User 1</span>
+				</div>
+			</div>
+		`
+		const line = window.document.querySelector('.chat-line__message')
+		const badge = window.document.querySelector('img.chat-badge')
+		const resolveBadge = element => {
+			const attr = 'data-chatter-labels-badge-test-ext'
+			const titleAttr = 'data-chatter-labels-badge-title-test-ext'
+
+			element.dispatchEvent(new window.Event('chatter-labels:resolve-badge:test-ext'))
+			const setId = element.getAttribute(attr) ?? undefined
+			const title = element.getAttribute(titleAttr) ?? undefined
+
+			element.removeAttribute(attr)
+			element.removeAttribute(titleAttr)
+			return { setId, title }
+		}
+
+		const fiberRoot = {}
+		const rootA = { stateNode: fiberRoot }
+		const trayA = { memoizedProps: {}, return: rootA }
+		const cardA = {
+			memoizedProps: { message: { id: 'm1', user: { id: '1', login: 'labeled' } } },
+			return: trayA
+		}
+		const lineA = {
+			memoizedProps: { message: { id: 'm1', user: { id: '1', login: 'labeled' } } },
+			return: cardA
+		}
+		const divA = { memoizedProps: {}, return: lineA }
+		const badgeA = {
+			memoizedProps: { badge: { setID: 'vip', version: '1', title: 'VIP' } },
+			return: divA
+		}
+
+		rootA.child = trayA
+		trayA.child = cardA
+		cardA.child = lineA
+		lineA.child = divA
+		divA.child = badgeA
+		fiberRoot.current = rootA
+		line.__reactFiber$test = divA
+		badge.__reactFiber$test = badgeA
+
+		assert.equal(resolveIn(window, line), '1')
+		assert.deepEqual(resolveBadge(badge), { setId: 'vip', title: 'VIP' })
+
+		// Render 2: tray switches reply target in place without replacing DOM nodes.
+		const rootB = { stateNode: fiberRoot, alternate: rootA }
+		const trayB = { memoizedProps: {}, return: rootB, alternate: trayA }
+		const cardB = {
+			memoizedProps: { message: { id: 'm2', user: { id: '2', login: 'ivan_kulagin' } } },
+			return: trayB,
+			alternate: cardA
+		}
+		const lineB = {
+			memoizedProps: { message: { id: 'm2', user: { id: '2', login: 'ivan_kulagin' } } },
+			return: cardB,
+			alternate: lineA
+		}
+		const divB = { memoizedProps: {}, return: lineB, alternate: divA }
+		const badgeB = {
+			memoizedProps: { badge: { setID: 'moderator', version: '1', title: 'Moderator' } },
+			return: divB,
+			alternate: badgeA
+		}
+
+		rootA.alternate = rootB
+		trayA.alternate = trayB
+		cardA.alternate = cardB
+		lineA.alternate = lineB
+		divA.alternate = divB
+		badgeA.alternate = badgeB
+		rootB.child = trayB
+		trayB.child = cardB
+		cardB.child = lineB
+		lineB.child = divB
+		divB.child = badgeB
+		fiberRoot.current = rootB
+
+		assert.equal(resolveIn(window, line), '2')
+		assert.deepEqual(resolveBadge(badge), { setId: 'moderator', title: 'Moderator' })
+
+		// Render 3: typing in chat input flips fiberRoot.current back to rootA while trayA bails out.
+		rootA.child = trayA
+		trayA.child = cardB
+		fiberRoot.current = rootA
+
+		assert.equal(resolveIn(window, line), '2')
+		assert.deepEqual(resolveBadge(badge), { setId: 'moderator', title: 'Moderator' })
+	} finally {
+		window.close()
+	}
+})
+
+test('does not inherit a thread parent author from ancestors above a message list container', () => {
+	const { window } = new JSDOM('', { runScripts: 'outside-only' })
+
+	try {
+		mountIn(window)
+		window.document.body.innerHTML = `
+			<div class="chat-input-tray__open">
+				<div class="base-chat-replies-list">
+					<div class="reply-list-item">
+						<div class="chat-line__message">
+							<span class="chat-line__username">Unknown</span>
+						</div>
+					</div>
+				</div>
+			</div>
+		`
+		const repliesList = window.document.querySelector('.base-chat-replies-list')
+		const replyLine = window.document.querySelector('.chat-line__message')
+		const trayFiber = {
+			memoizedProps: { message: { id: 'parent', user: { id: '1', login: 'thread_op' } } }
+		}
+		const listFiber = {
+			stateNode: repliesList,
+			memoizedProps: {},
+			return: trayFiber
+		}
+
+		replyLine.__reactFiber$test = {
+			memoizedProps: { message: { id: 'deleted-reply' } },
+			return: listFiber
+		}
+
+		assert.equal(resolveIn(window, replyLine), undefined)
+	} finally {
+		window.close()
+	}
+})

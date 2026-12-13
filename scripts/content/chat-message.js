@@ -190,6 +190,7 @@ export class ChatMessage {
 
 		if (this.#userId !== undefined && userId !== this.#userId) {
 			this.#expanded = false
+			this.#clearExpanding()
 		}
 		this.#userId = userId
 
@@ -331,13 +332,19 @@ export class ChatMessage {
 
 		const titles = hiddenTitles.filter(Boolean)
 		const actionLabel = `Show ${hiddenCount} more`
+		const text = `+${hiddenCount}`
+		const title = titles.length
+			? titles.join('\n')
+			: actionLabel
+		const ariaLabel = titles.length
+			? `${actionLabel}: ${titles.join(', ')}`
+			: actionLabel
 
-		this.#moreElement.textContent = `+${hiddenCount}`
-		this.#moreElement.title = titles.length ? titles.join('\n') : actionLabel
-		this.#moreElement.setAttribute(
-			'aria-label',
-			titles.length ? `${actionLabel}: ${titles.join(', ')}` : actionLabel
-		)
+		if (this.#moreElement.textContent !== text) this.#moreElement.textContent = text
+		if (this.#moreElement.title !== title) this.#moreElement.title = title
+		if (this.#moreElement.getAttribute('aria-label') !== ariaLabel) {
+			this.#moreElement.setAttribute('aria-label', ariaLabel)
+		}
 
 		return this.#moreElement
 	}

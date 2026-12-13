@@ -144,6 +144,111 @@ test('renders each author independently in the thread parent and reply list', ()
 	assert.equal(replies[1].querySelector('.chatter-labels-icons'), null)
 })
 
+test('clears previous author labels and collapsed badges when React reuses thread and reply tray rows in place', async () => {
+	const hiddenAttr = 'data-chatter-labels-hidden-test-extension'
+	const fiberRoot = {}
+	const rootA = { stateNode: fiberRoot }
+	const trayA = { memoizedProps: {}, return: rootA }
+	const parentCardA = {
+		memoizedProps: { message: { id: 'm1', user: { id: '1', login: 'labeled' } } },
+		return: trayA
+	}
+	const parentDivA = { memoizedProps: {}, return: parentCardA }
+	const replyCardA = {
+		memoizedProps: { message: { id: 'r1', user: { id: '1', login: 'labeled' } } },
+		return: trayA
+	}
+	const replyDivA = { memoizedProps: {}, return: replyCardA }
+
+	rootA.child = trayA
+	trayA.child = parentCardA
+	parentCardA.sibling = replyCardA
+	parentCardA.child = parentDivA
+	replyCardA.child = replyDivA
+	fiberRoot.current = rootA
+
+	const wrapper = attach(`
+		<div class="chat-input-tray__open">
+			<div class="font-scale--default">
+				<div class="chat-line__message" data-test-selector="parent" data-user-id="1">
+					<span class="chat-line__message--badges">
+						<span class="ffz-badge" data-provider="twitch" data-badge="subscriber" title="Subscriber"></span>
+					</span>
+					<span class="chat-line__username" role="button">LabeledUser</span>
+					<span class="message">First thread message</span>
+				</div>
+			</div>
+			<div class="base-chat-replies-list chat-replies-list">
+				<div class="reply-list-item">
+					<div class="chat-line__message" data-test-selector="reply">
+						<span class="chat-line__message--badges"></span>
+						<span class="chat-line__username" role="button">LabeledUser</span>
+						<span class="message">Plain text reply</span>
+					</div>
+				</div>
+			</div>
+		</div>
+	`, root => {
+		root.querySelector('[data-test-selector="parent"]').__reactFiber$test = parentDivA
+		root.querySelector('[data-test-selector="reply"]').__reactFiber$test = replyDivA
+	})
+
+	const parentMessage = wrapper.querySelector('[data-test-selector="parent"]')
+	const replyMessage = wrapper.querySelector('[data-test-selector="reply"]')
+
+	assert.equal(parentMessage.querySelectorAll('.chatter-labels-icon').length, 1)
+	assert.equal(replyMessage.querySelectorAll('.chatter-labels-icon').length, 1)
+
+	// Switch the tray in place to an unlabeled moderator with 3 badges, followed by a sibling bailout render.
+	const rootB = { stateNode: fiberRoot, alternate: rootA }
+	const trayB = { memoizedProps: {}, return: rootB, alternate: trayA }
+	const parentCardB = {
+		memoizedProps: { message: { id: 'm2', user: { id: '2', login: 'ivan_kulagin' } } },
+		return: trayB,
+		alternate: parentCardA
+	}
+	const parentDivB = { memoizedProps: {}, return: parentCardB, alternate: parentDivA }
+	const replyCardB = {
+		memoizedProps: { message: { id: 'r2', user: { id: '3', login: 'other_user' } } },
+		return: trayB,
+		alternate: replyCardA
+	}
+	const replyDivB = { memoizedProps: {}, return: replyCardB, alternate: replyDivA }
+
+	rootA.alternate = rootB
+	trayA.alternate = trayB
+	parentCardA.alternate = parentCardB
+	parentDivA.alternate = parentDivB
+	replyCardA.alternate = replyCardB
+	replyDivA.alternate = replyDivB
+	parentCardB.sibling = replyCardB
+	parentCardB.child = parentDivB
+	replyCardB.child = replyDivB
+	rootA.child = trayA
+	trayA.child = parentCardB
+	fiberRoot.current = rootA
+
+	parentMessage.dataset.userId = '2'
+	parentMessage.querySelector('.chat-line__message--badges').innerHTML = `
+		<span class="ffz-badge" data-provider="twitch" data-badge="moderator" title="Moderator"></span>
+		<span class="ffz-badge" data-provider="twitch" data-badge="subscriber" title="Subscriber"></span>
+		<span class="ffz-badge" data-provider="ffz" data-badge="custom" title="Custom"></span>
+	`
+	parentMessage.querySelector('.chat-line__username').firstChild.data = 'Ivan_Kulagin'
+	parentMessage.querySelector('.message').firstChild.data = 'Чел 10 лет назад зафоловился'
+
+	// Reply row updates in place via characterData only (no childList or data-user-id attribute).
+	replyMessage.querySelector('.chat-line__username').firstChild.data = 'OtherUser'
+	replyMessage.querySelector('.message').firstChild.data = 'Another plain text reply'
+
+	await setImmediate()
+
+	assert.equal(parentMessage.querySelector('.chatter-labels-icons'), null)
+	assert.equal(parentMessage.querySelector('.chatter-labels-more'), null)
+	assert.equal(parentMessage.querySelectorAll(`[${hiddenAttr}]`).length, 0)
+	assert.equal(replyMessage.querySelector('.chatter-labels-icons'), null)
+})
+
 test('updates thread labels when labels or assignments change', () => {
 	const wrapper = attach(`<div class="chat-input-tray__open">${messageHTML('1')}</div>`)
 	const update = (key, value) => {

@@ -10,11 +10,77 @@ export function mountMessageUserIdBridge(runtimeId) {
 
 	document.dispatchEvent(new Event(bridgeTeardownEvent))
 
+	const fiberFromNode = node => {
+		const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'))
+
+		return key
+			? node[key]
+			: undefined
+	}
+
+	const committedFibers = (node, maxDepth = 40) => {
+		const start = fiberFromNode(node)
+
+		if (!start) return []
+		const ancestors = []
+
+		for (let current = start; current && ancestors.length < 500; current = current.return) {
+			ancestors.push(current)
+		}
+
+		const top = ancestors.at(-1)
+		const currentRoot = top?.stateNode?.current
+
+		if (currentRoot) {
+			const resolved = Array.from({ length: ancestors.length })
+			let current = currentRoot
+
+			resolved[ancestors.length - 1] = current
+			for (let index = ancestors.length - 2; index >= 0; index--) {
+				const candidate = ancestors[index]
+				const { alternate } = candidate
+				let match = null
+
+				for (let child = current.child; child; child = child.sibling) {
+					if (child === candidate || alternate && child === alternate) {
+						match = child
+						break
+					}
+				}
+				if (!match) {
+					if (candidate.return === current && alternate?.return !== current) {
+						match = candidate
+					} else if (alternate?.return === current && candidate.return !== current) {
+						match = alternate
+					} else {
+						match = current === ancestors[index + 1]
+							? candidate
+							: alternate ?? candidate
+					}
+				}
+				current = match
+				resolved[index] = current
+			}
+			return resolved.slice(0, maxDepth)
+		}
+
+		return ancestors.slice(0, maxDepth)
+	}
+
 	class MessageUserId {
 		static WHISPER_SELECTOR = '.whispers-list-item, .whispers__header, .thread-header, .thread-message__message'
 
 		static EVENT_SELECTOR =
 			'.moderation-actions-list-item__clickable-name, .activity-base-list-item__subtitle button.tw-link'
+
+		static LIST_BOUNDARY_SELECTOR = [
+			'.chat-scrollable-area__message-container',
+			'.chat-input-tray__open',
+			'.base-chat-replies-list',
+			'.video-chat__message-list-wrapper',
+			'.message-list',
+			'[role="list"]'
+		].join(', ')
 
 		#element
 		#whisper
@@ -27,21 +93,24 @@ export function mountMessageUserIdBridge(runtimeId) {
 		}
 
 		resolve() {
-			let fiber
+			let fibers = []
 
 			for (let element = this.#element; element; element = element.parentElement) {
-				const key = Object.keys(element).find(name => name.startsWith('__reactFiber$'))
-
-				if (key) fiber = element[key]
-				if (fiber || !this.#whisper && !this.#eventUser) break
+				fibers = committedFibers(element, 40)
+				if (fibers.length || !this.#whisper && !this.#eventUser) break
 			}
 
-			let root = fiber
+			for (const fiber of fibers) {
+				if (
+					!this.#whisper &&
+					!this.#eventUser &&
+					fiber.stateNode !== this.#element &&
+					fiber.stateNode?.nodeType === 1 &&
+					fiber.stateNode.matches?.(this.constructor.LIST_BOUNDARY_SELECTOR)
+				) {
+					break
+				}
 
-			while (root?.return) root = root.return
-			if (root?.stateNode?.current && root.stateNode.current !== root) fiber = fiber.alternate ?? fiber
-
-			for (let depth = 0; depth < 40 && fiber; depth++) {
 				const props = fiber.memoizedProps ?? {}
 
 				if (this.#eventUser) {
@@ -50,7 +119,6 @@ export function mountMessageUserIdBridge(runtimeId) {
 						: 'activity'
 
 					if (Object.hasOwn(props, key)) return this.#fromEvent(props[key])
-					fiber = fiber.return
 					continue
 				}
 
@@ -58,7 +126,6 @@ export function mountMessageUserIdBridge(runtimeId) {
 					const userId = this.#fromWhisperProps(props)
 
 					if (userId) return String(userId)
-					fiber = fiber.return
 					continue
 				}
 
@@ -76,8 +143,6 @@ export function mountMessageUserIdBridge(runtimeId) {
 
 					if (userId) return String(userId)
 				}
-
-				fiber = fiber.return
 			}
 		}
 
@@ -176,18 +241,6 @@ export function mountMessageUserIdBridge(runtimeId) {
 		return ''
 	}
 
-	const committedFiber = node => {
-		const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'))
-
-		if (!key) return
-		let fiber = node[key]
-		let root = fiber
-
-		while (root?.return) root = root.return
-		if (root?.stateNode?.current && root.stateNode.current !== root) return fiber.alternate ?? fiber
-		return fiber
-	}
-
 	const resolveBadge = element => {
 		const boundarySelector =
 			'.chat-line__message--badges, .chat-line__message, .vod-message, .vcml-message, .automod-queue-item'
@@ -216,7 +269,7 @@ export function mountMessageUserIdBridge(runtimeId) {
 				else if (!provider && badgeId && !node.classList?.contains('ffz-badge')) setId = badgeId
 			}
 
-			for (let fiber = committedFiber(node), depth = 0; depth < 12 && fiber; depth++, fiber = fiber.return) {
+			for (const fiber of committedFibers(node, 12)) {
 				const props = fiber.memoizedProps ?? {}
 
 				if (
@@ -248,9 +301,9 @@ export function mountMessageUserIdBridge(runtimeId) {
 			) ?? element
 
 			for (let node = messageContainer; node && !title; node = node.parentElement) {
-				const startFiber = committedFiber(node)
+				const fibers = committedFibers(node, 40)
 
-				for (let fiber = startFiber, depth = 0; depth < 40 && fiber; depth++, fiber = fiber.return) {
+				for (const fiber of fibers) {
 					const props = fiber.memoizedProps ?? {}
 					const message = props.message ?? props.autoModMessage
 					const messageContext = props.messageContext ?? props.context
@@ -316,7 +369,7 @@ export function mountMessageUserIdBridge(runtimeId) {
 
 					if (title) break
 				}
-				if (startFiber) break
+				if (fibers.length) break
 			}
 		}
 

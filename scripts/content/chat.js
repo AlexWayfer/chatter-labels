@@ -22,13 +22,15 @@ export class Chat {
 			name: 'live',
 			containerSelector: '.chat-scrollable-area__message-container, .chat-input-tray__open',
 			messageSelector: '.chat-line__message',
-			usernameSelector: '.chat-line__username'
+			usernameSelector: '.chat-line__username',
+			userAttributes: ['data-user-id']
 		},
 		{
 			name: 'vod',
 			containerSelector: '.video-chat__message-list-wrapper',
 			messageSelector: '.vod-message',
-			usernameSelector: '.video-chat__message-author'
+			usernameSelector: '.video-chat__message-author',
+			userAttributes: ['data-user-id']
 		},
 		{
 			name: 'whispers',
@@ -67,13 +69,15 @@ export class Chat {
 			name: 'history',
 			containerSelector: '.message-list',
 			messageSelector: '.vcml-message',
-			usernameSelector: '.message-author__username'
+			usernameSelector: '.message-author__username',
+			userAttributes: ['data-user-id']
 		},
 		{
 			name: 'automod',
 			containerSelector: '[role="list"]:has(.automod-queue-item)',
 			messageSelector: '.automod-queue-item',
-			usernameSelector: '.message-author__username--clickable'
+			usernameSelector: '.message-author__username--clickable',
+			userAttributes: ['data-user-id']
 		}
 	]
 
@@ -101,7 +105,6 @@ export class Chat {
 	#subscriptions = []
 	#messages = new Set()
 	#messagesByElement = new WeakMap()
-	#resolvedUserIds = new WeakMap()
 	#containers = new Map()
 	#communityIds = new Map()
 	#communityLogins = new Set()
@@ -174,11 +177,6 @@ export class Chat {
 			: element.querySelector('.chat-line__message--alert .message') ??
 				element.querySelector(':scope > [id]') ??
 				element
-
-		if (!this.#kind.resolveUserEachRender && this.#resolvedUserIds.has(target)) {
-			return this.#resolvedUserIds.get(target)
-		}
-
 		const runtimeId = chrome.runtime.id
 		const safeId = String(runtimeId).replace(/[^a-zA-Z0-9_-]/gu, '_')
 		const attribute = `data-chatter-labels-user-id-${safeId}`
@@ -187,10 +185,7 @@ export class Chat {
 		const resolved = target.getAttribute(attribute)
 
 		target.removeAttribute(attribute)
-		if (resolved !== null) {
-			if (!this.#kind.resolveUserEachRender) this.#resolvedUserIds.set(target, resolved)
-			return resolved
-		}
+		if (resolved !== null) return resolved
 		if (this.#kind.resolveUserEachRender) return undefined
 		const username = this.#kind.usernameSelector
 			? element.querySelector(this.#kind.usernameSelector)
@@ -202,10 +197,8 @@ export class Chat {
 		const cardUserId = this.#kind.usernameSelector
 			? element.closest(ChatterCard.CARD_SELECTOR)?.dataset.userId
 			: undefined
-		const fallback = target.dataset.userId ?? innerUserId ?? cardUserId
 
-		if (fallback) this.#resolvedUserIds.set(target, fallback)
-		return fallback
+		return target.dataset.userId ?? innerUserId ?? cardUserId
 	}
 
 	#communityUserId(element) {
@@ -272,8 +265,11 @@ export class Chat {
 
 		const observer = new MutationObserver(mutations => {
 			for (const mutation of mutations) {
-				if (mutation.target.nodeType === Node.ELEMENT_NODE &&
-					mutation.target.closest(ignoredMutationSelector)) {
+				const targetElement = mutation.target.nodeType === Node.ELEMENT_NODE
+					? mutation.target
+					: mutation.target.parentElement
+
+				if (targetElement?.closest(ignoredMutationSelector)) {
 					continue
 				}
 				if (mutation.type !== 'childList') {
@@ -307,7 +303,7 @@ export class Chat {
 		observer.observe(container, {
 			childList: true,
 			subtree: true,
-			characterData: !!this.#kind.resolveUserEachRender,
+			characterData: true,
 			...this.#kind.userAttributes && {
 				attributes: true,
 				attributeFilter: this.#kind.userAttributes
@@ -332,7 +328,7 @@ export class Chat {
 	}
 
 	#createMessagesIfNeeded(node) {
-		if (node.nodeType === Node.TEXT_NODE && this.#kind.resolveUserEachRender) {
+		if (node?.nodeType === Node.TEXT_NODE) {
 			node = node.parentElement
 		}
 		if (!node || node.nodeType !== Node.ELEMENT_NODE) return
