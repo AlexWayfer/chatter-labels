@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9 (2026-12-15)
+
+*   Support faded label badges in chat for tentative or previously removed labels.
+*   Keep removed label history with removal date, channel, and optional removal reason with autocomplete.
+*   Unify options-page assignment editing under collapsible row details, show active and removed counts, and improve status badge spacing.
+*   Hide assignment date and channel immediately when unchecking a label in the popup.
+*   Fix stale chatter labels and badge counters when switching Twitch reply targets or threads.
+
 ## 1.8 (2026-12-12)
 
 *   Show chatter labels and add the label editor action in Twitch VOD chat replays.
