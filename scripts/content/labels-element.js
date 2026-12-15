@@ -216,8 +216,10 @@ export class LabelsElement {
 			query => getCommentSuggestions(this.#assignments, label.id, query)
 		)
 
+		const metaElement = labelElement.querySelector('.assignment-meta')
 		this.#commentAutocompletes.push(commentAutocomplete)
 		checkboxElement.addEventListener('change', () => {
+			metaElement.hidden = !(checkboxElement.checked && assignment)
 			commentElement.disabled = this.#saving || !checkboxElement.checked
 			commentElement.parentElement.hidden = !checkboxElement.checked
 			if (!checkboxElement.checked) commentAutocomplete.close()
@@ -226,7 +228,6 @@ export class LabelsElement {
 		labelElement.querySelector('.icon').src = label.icon
 		labelElement.querySelector('.name').textContent = label.name
 
-		const metaElement = labelElement.querySelector('.assignment-meta')
 		const channelElement = labelElement.querySelector('.assigned-channel')
 		const channel = assignment?.formattedChannel ?? ''
 
