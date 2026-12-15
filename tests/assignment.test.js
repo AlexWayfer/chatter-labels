@@ -51,3 +51,71 @@ test('normalizes, formats, and serializes assignment channel', () => {
 	assert.equal(withoutChannel.formattedChannel, '')
 	assert.equal('channel' in withoutChannel.toJSON(), false)
 })
+
+test('normalizes, formats, and serializes faded and removal state', () => {
+	const label = { id: 'offensive' }
+	const activeDefault = new Assignment({
+		user: new User({ id: '1', login: 'one' }),
+		label,
+		assignedAt: '2026-12-05T18:17:00.000Z',
+		comment: 'Rude'
+	})
+
+	assert.equal(activeDefault.faded, false)
+	assert.equal(activeDefault.removed, false)
+	assert.equal(activeDefault.removedAt, null)
+	assert.equal(activeDefault.removedComment, '')
+	assert.equal(activeDefault.removedChannel, null)
+	assert.equal(activeDefault.formattedRemovedAt, '')
+	assert.equal(activeDefault.formattedRemovedChannel, '')
+	assert.equal('faded' in activeDefault.toJSON(), false)
+	assert.equal('removedAt' in activeDefault.toJSON(), false)
+	assert.equal('removedComment' in activeDefault.toJSON(), false)
+	assert.equal('removedChannel' in activeDefault.toJSON(), false)
+
+	// Dangling removal fields without removedAt are cleared automatically
+	const activeWithDangling = new Assignment({
+		user: new User({ id: '1', login: 'one' }),
+		label,
+		assignedAt: '2026-12-05T18:17:00.000Z',
+		faded: 1,
+		removedAt: '   ',
+		removedComment: 'Should not stay',
+		removedChannel: { id: '99', login: 'forsen' }
+	})
+
+	assert.equal(activeWithDangling.faded, true)
+	assert.equal(activeWithDangling.removed, false)
+	assert.equal(activeWithDangling.removedAt, null)
+	assert.equal(activeWithDangling.removedComment, '')
+	assert.equal(activeWithDangling.removedChannel, null)
+	assert.equal(activeWithDangling.toJSON().faded, true)
+
+	const removed = new Assignment({
+		user: new User({ id: '2', login: 'two' }),
+		label,
+		assignedAt: '2026-12-05T18:17:00.000Z',
+		comment: 'Rude\nin chat',
+		channel: { id: 10, login: 'Melharucos' },
+		faded: true,
+		removedAt: '2026-12-13T10:15:00.000Z',
+		removedComment: 'Apologized\r\nlater',
+		removedChannel: { id: 20, login: 'Forsen' }
+	})
+
+	assert.equal(removed.removed, true)
+	assert.equal(removed.faded, true)
+	assert.equal(removed.removedComment, 'Apologized later')
+	assert.deepEqual(removed.removedChannel, { id: '20', login: 'forsen' })
+	assert.equal(removed.formattedRemovedChannel, 'forsen')
+	assert.ok(removed.formattedRemovedAt.length > 0)
+
+	const restored = Assignment.fromJSON(removed.toJSON(), label)
+
+	assert.equal(restored.removed, true)
+	assert.equal(restored.faded, true)
+	assert.equal(restored.removedAt, '2026-12-13T10:15:00.000Z')
+	assert.equal(restored.removedComment, 'Apologized later')
+	assert.deepEqual(restored.removedChannel, { id: '20', login: 'forsen' })
+	assert.equal(restored.comment, 'Rude in chat')
+})

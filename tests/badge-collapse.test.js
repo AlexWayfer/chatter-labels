@@ -11,6 +11,7 @@ import {
 	badgeLimitFromStored,
 	badgeOrderFromStored,
 	collapseIcons,
+	formatLabelTitle,
 	storedBadgeOrder,
 	twitchBadgeCategory,
 	twitchBadgeTitle
@@ -202,4 +203,23 @@ test('OptionsStorage loads defaults and persists badgeLimit and badgeOrder', asy
 	} finally {
 		globalThis.chrome = originalChrome
 	}
+})
+
+test('formats label tooltip with assignment comment and optional removal date and reason', () => {
+	const item = { id: 'offensive', name: 'Offensive' }
+
+	assert.equal(formatLabelTitle(item, ''), 'Offensive')
+	assert.equal(formatLabelTitle(item, 'Rude'), 'Offensive (Rude)')
+	assert.equal(
+		formatLabelTitle(item, 'Rude', { removed: true, removedAt: '12/13/2026, 01:15 PM', removedComment: 'Apologized' }),
+		'Offensive (Rude)\nRemoved 12/13/2026, 01:15 PM: Apologized'
+	)
+	assert.equal(
+		formatLabelTitle(item, '', { removed: true, removedAt: '12/13/2026, 01:15 PM', removedComment: '' }),
+		'Offensive\nRemoved 12/13/2026, 01:15 PM'
+	)
+	assert.equal(
+		formatLabelTitle(item, 'Rude', { removed: true, removedAt: '', removedComment: 'Mistake' }),
+		'Offensive (Rude)\nRemoved: Mistake'
+	)
 })

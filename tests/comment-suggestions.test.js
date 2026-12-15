@@ -45,3 +45,42 @@ test('filters by substring and hides when the only match equals the trimmed quer
 	assert.deepEqual(getCommentSuggestions(assignments, 'friend', 'spam'), ['Bot spam'])
 	assert.deepEqual(getCommentSuggestions(assignments, 'friend', '  Bot spam  '), [])
 })
+
+test('suggests removal reasons separately from assignment comments', () => {
+	const assignments = [
+		{
+			label: { id: 'offensive' },
+			assignedAt: '2026-12-01T10:00:00Z',
+			comment: 'Rude in chat',
+			removedAt: '2026-12-10T10:00:00Z',
+			removedComment: 'Apologized'
+		},
+		{
+			label: { id: 'offensive' },
+			assignedAt: '2026-12-02T10:00:00Z',
+			comment: 'Toxic',
+			removedAt: '2026-12-12T10:00:00Z',
+			removedComment: 'False alarm'
+		},
+		{
+			label: { id: 'offensive' },
+			assignedAt: '2026-12-03T10:00:00Z',
+			comment: 'Spam',
+			removedAt: '2026-12-11T10:00:00Z',
+			removedComment: 'apologized'
+		}
+	]
+
+	assert.deepEqual(
+		getCommentSuggestions(assignments, 'offensive'),
+		['Spam', 'Toxic', 'Rude in chat']
+	)
+	assert.deepEqual(
+		getCommentSuggestions(assignments, 'offensive', '', { removed: true }),
+		['apologized', 'False alarm']
+	)
+	assert.deepEqual(
+		getCommentSuggestions(assignments, 'offensive', 'alarm', { removed: true }),
+		['False alarm']
+	)
+})

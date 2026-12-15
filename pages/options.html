@@ -302,23 +302,34 @@ return { text: count + ' of ' + checked + ' candidates', messages };</code></pre
 										>
 											<i aria-hidden="true">person_remove</i>
 										</button>
-										<span class="username"></span><span class="assigned-at"></span><span class="assigned-channel" hidden>on <strong></strong></span>
+										<span class="username"></span><span class="assigned-at"></span><span class="assigned-channel" hidden>on <strong></strong></span><span class="removed-meta" hidden>· removed <span class="removed-at"></span> <span class="removed-channel" hidden>on <strong></strong></span></span><span class="faded-status badge none surface-variant" hidden>Faded</span><span class="comment-status badge none surface-variant" hidden>Comment</span>
 									</div>
 									<details class="assignment-comment">
-										<summary class="button transparent circle ripple" aria-label="Comment" title="Comment">
-											<i aria-hidden="true">chat_bubble</i>
+										<summary class="button transparent circle ripple" aria-label="Details" title="Details">
+											<i class="expansion-toggle" aria-hidden="true">expand_more</i>
 										</summary>
-										<form>
+										<div class="assignment-fields">
 											<div class="field label border">
 												<input type="text" name="comment" autocomplete="off" placeholder=" " aria-label="Assignment comment (optional)" />
 												<label>Comment (optional)</label>
 												<menu class="comment-suggestions" hidden></menu>
 											</div>
-											<button type="submit" class="transparent circle ripple" aria-label="Save comment" title="Save comment">
-												<i aria-hidden="true">save</i>
-											</button>
-											<span class="toast error" hidden></span>
-										</form>
+											<div class="assignment-options row wrap">
+												<label class="checkbox">
+													<input type="checkbox" name="faded" aria-label="Faded badge" />
+													<span aria-hidden="true">Faded badge</span>
+												</label>
+												<label class="checkbox">
+													<input type="checkbox" name="removed" aria-label="Removed" />
+													<span aria-hidden="true">Removed</span>
+												</label>
+											</div>
+											<div class="field label border removal-comment-field" hidden>
+												<input type="text" name="removedComment" autocomplete="off" placeholder=" " aria-label="Removal reason (optional)" />
+												<label>Removal reason (optional)</label>
+												<menu class="comment-suggestions removal-comment-suggestions" hidden></menu>
+											</div>
+										</div>
 									</details>
 								</li>
 							</template>

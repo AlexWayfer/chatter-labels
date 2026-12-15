@@ -117,3 +117,39 @@ test('does not start dragging from interactive controls inside the popup', async
 		assert.equal('chatterLabelsDragged' in control.popup.dataset, false)
 	}
 })
+
+test('renders removed labels struck through on summary button and fades icon only when faded is enabled', async () => {
+	const storage = createStorage()
+	const user = new User({ id: '1', username: 'Tester', login: 'tester' })
+
+	storage.labels = [
+		{ id: 'tentative', name: 'Tentative', icon: 'https://example.com/1.png', enabled: true },
+		{ id: 'removed-plain', name: 'RemovedPlain', icon: 'https://example.com/2.png', enabled: true },
+		{ id: 'removed-faded', name: 'RemovedFaded', icon: 'https://example.com/3.png', enabled: true },
+		{ id: 'active', name: 'Active', icon: 'https://example.com/4.png', enabled: true }
+	]
+	storage.assignments = [
+		{ user, label: { id: 'tentative' }, faded: true, removedAt: null },
+		{ user, label: { id: 'removed-plain' }, faded: false, removedAt: '2026-12-13T10:00:00Z' },
+		{ user, label: { id: 'removed-faded' }, faded: true, removedAt: '2026-12-13T10:00:00Z' },
+		{ user, label: { id: 'active' }, faded: false, removedAt: null }
+	]
+
+	control = await LabelsControl.create(user, storage)
+
+	const items = [...control.element.querySelectorAll('.chatter-labels-summary > span')]
+
+	assert.deepEqual(
+		items.map(item => ({
+			name: item.querySelector('.name').textContent,
+			faded: item.classList.contains('faded'),
+			removed: item.classList.contains('removed')
+		})),
+		[
+			{ name: 'Tentative', faded: true, removed: false },
+			{ name: 'RemovedPlain', faded: false, removed: true },
+			{ name: 'RemovedFaded', faded: true, removed: true },
+			{ name: 'Active', faded: false, removed: false }
+		]
+	)
+})

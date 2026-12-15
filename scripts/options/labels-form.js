@@ -1,7 +1,6 @@
 import { logger } from '../logger.js'
-import { Assignment } from '../models/assignment.js'
 import { Label } from '../models/label.js'
-import { AssignmentsList } from './assignments-list.js'
+import { AssignmentsList, applyAssignmentEdit } from './assignments-list.js'
 import { confirm } from './confirm-dialog.js'
 import { Form } from './form.js'
 import { IconField } from './icon-field.js'
@@ -453,15 +452,15 @@ export class LabelsForm extends Form {
 
 			const listsWithPending = []
 			const pendingAssignments = []
-			const pendingCommentsByLabel = new Map()
+			const pendingEditsByLabel = new Map()
 
 			for (const [fieldset, label] of labelsByFieldset) {
 				const list = this.#assignmentsLists.get(fieldset)
 
 				list.label = label
-				const comments = list.takePendingComments()
+				const edits = list.takePendingEdits()
 
-				if (comments.size) pendingCommentsByLabel.set(label.id, comments)
+				if (edits.size) pendingEditsByLabel.set(label.id, edits)
 				const pending = await list.takePending()
 
 				if (!pending.length) continue
@@ -470,13 +469,14 @@ export class LabelsForm extends Form {
 				listsWithPending.push(list)
 			}
 
+			const now = new Date().toISOString()
 			const mergeSavedAssignments = assignments => {
 				const valid = assignments
 					.filter(assignment => this.#labels.some(label => label.id == assignment.label.id))
 					.map(assignment => {
-						const comment = pendingCommentsByLabel.get(assignment.label.id)?.get(String(assignment.user.id))
+						const edit = pendingEditsByLabel.get(assignment.label.id)?.get(String(assignment.user.id))
 
-						return comment === undefined ? assignment : new Assignment({ ...assignment, comment })
+						return edit === undefined ? assignment : applyAssignmentEdit(assignment, edit, now)
 					})
 				const additions = pendingAssignments.filter(candidate => !valid.some(existing => {
 					return existing.label.id == candidate.label.id && existing.user.id == candidate.user.id
@@ -486,7 +486,7 @@ export class LabelsForm extends Form {
 			}
 
 			if (typeof this.#mainStorage.update === 'function') {
-				if (hadRemovedLabels || pendingAssignments.length || pendingCommentsByLabel.size) {
+				if (hadRemovedLabels || pendingAssignments.length || pendingEditsByLabel.size) {
 					this.#assignments = await this.#mainStorage.update('assignments', mergeSavedAssignments)
 				} else {
 					await this.#mainStorage.refresh({ broadcast: false })

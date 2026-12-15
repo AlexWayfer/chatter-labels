@@ -447,6 +447,48 @@ test('disables Save when there are no unsaved changes and enables it on edits', 
 		container.querySelector('.fieldsets fieldset button.delete').click()
 		await setImmediate()
 		assert.equal(submitButton.disabled, true, 'removing the unsaved draft disables Save again')
+
+		// Toggling assignment faded/removed checkboxes also enables top-level Save and persists via LabelsForm._save()
+		const removedCheckbox = fieldset.querySelector('.assignment-comment input[name="removed"]')
+		const removedCommentInput = fieldset.querySelector('.assignment-comment input[name="removedComment"]')
+
+		removedCheckbox.checked = true
+		removedCheckbox.dispatchEvent(new window.Event('change', { bubbles: true }))
+		assert.equal(submitButton.disabled, false, 'toggling assignment Removed enables Save')
+
+		removedCheckbox.checked = false
+		removedCheckbox.dispatchEvent(new window.Event('change', { bubbles: true }))
+		assert.equal(submitButton.disabled, true, 'reverting assignment Removed disables Save')
+
+		removedCheckbox.checked = true
+		removedCheckbox.dispatchEvent(new window.Event('change', { bubbles: true }))
+		fieldset.querySelector('.assignment-comment input[name="faded"]').checked = true
+		fieldset.querySelector('.assignment-comment input[name="faded"]').dispatchEvent(new window.Event('change', { bubbles: true }))
+		removedCommentInput.value = 'Resolved in settings'
+		removedCommentInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		await form._save()
+
+		assert.equal(storage.data.assignments[0].removed, true)
+		assert.equal(storage.data.assignments[0].faded, true)
+		assert.equal(storage.data.assignments[0].removedComment, 'Resolved in settings')
+		assert.equal(submitButton.disabled, true)
+
+		t.mock.timers.tick(1500)
+		removedCommentInput.value = 'Saved via Enter'
+		removedCommentInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+		assert.equal(submitButton.disabled, false)
+		const enterEvent = new window.KeyboardEvent('keydown', {
+			key: 'Enter',
+			bubbles: true,
+			cancelable: true
+		})
+
+		removedCommentInput.dispatchEvent(enterEvent)
+		assert.equal(enterEvent.defaultPrevented, true)
+		await setImmediate()
+		await setImmediate()
+		assert.equal(storage.data.assignments[0].removedComment, 'Saved via Enter')
+		assert.equal(submitButton.disabled, true)
 	} finally {
 		container.remove()
 	}

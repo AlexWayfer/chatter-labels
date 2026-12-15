@@ -2,18 +2,20 @@
  * Builds deduplicated comment suggestions for a single label, grouped case-insensitively
  * under each group's most frequent spelling and ordered by frequency, recency, and alphabet.
  */
-export function getCommentSuggestions(assignments, labelId, query = '') {
+export function getCommentSuggestions(assignments, labelId, query = '', { removed = false } = {}) {
 	const groups = new Map()
 	const normalizedLabelId = String(labelId)
 
 	for (const assignment of assignments) {
 		if (String(assignment.label?.id) !== normalizedLabelId) continue
 
-		const comment = (assignment.comment ?? '').trim()
+		const rawComment = removed ? assignment.removedComment : assignment.comment
+		const comment = (rawComment ?? '').trim()
 
 		if (!comment) continue
 
-		const assignedAt = Date.parse(assignment.assignedAt) || 0
+		const rawTimestamp = removed ? assignment.removedAt ?? assignment.assignedAt : assignment.assignedAt
+		const assignedAt = Date.parse(rawTimestamp) || 0
 		const key = comment.toLowerCase()
 		let group = groups.get(key)
 

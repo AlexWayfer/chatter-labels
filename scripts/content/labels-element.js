@@ -12,6 +12,31 @@ const
 	elementTemplate = templatesDocument.querySelector('template#chatter-labels'),
 	labelElementTemplate = templatesDocument.querySelector('template#label-fieldset')
 
+function mergeSameChannel(existingChannel, resolvedChannel) {
+	if (!existingChannel || !resolvedChannel) return existingChannel
+
+	if (
+		existingChannel.id &&
+		resolvedChannel.id &&
+		String(existingChannel.id) === String(resolvedChannel.id) &&
+		resolvedChannel.login &&
+		existingChannel.login !== resolvedChannel.login
+	) {
+		return { id: existingChannel.id, login: resolvedChannel.login }
+	}
+
+	if (
+		!existingChannel.id &&
+		existingChannel.login &&
+		existingChannel.login === resolvedChannel.login &&
+		resolvedChannel.id
+	) {
+		return resolvedChannel
+	}
+
+	return existingChannel
+}
+
 export class LabelsElement {
 	#user
 	#source
@@ -202,39 +227,83 @@ export class LabelsElement {
 		const
 			labelElement = labelElementTemplate.content.cloneNode(true),
 			checkboxElement = labelElement.querySelector('input[name="label"]'),
-			commentElement = labelElement.querySelector('input[name="comment"]')
+			detailsElement = labelElement.querySelector('.assignment-details'),
+			commentElement = labelElement.querySelector('input[name="comment"]'),
+			fadedElement = labelElement.querySelector('input[name="faded"]'),
+			removedElement = labelElement.querySelector('input[name="removed"]'),
+			removalDetailsElement = labelElement.querySelector('.removal-details'),
+			removedCommentElement = labelElement.querySelector('input[name="removedComment"]'),
+			iconElement = labelElement.querySelector('.icon'),
+			nameElement = labelElement.querySelector('.name')
 
 		checkboxElement.value = label.id
 		checkboxElement.checked = !!assignment
-		checkboxElement.disabled = this.#saving
+		fadedElement.checked = Boolean(assignment?.faded)
+		removedElement.checked = Boolean(assignment?.removedAt)
 		commentElement.value = assignment?.comment ?? ''
-		commentElement.disabled = this.#saving || !checkboxElement.checked
-		commentElement.parentElement.hidden = !checkboxElement.checked
+		removedCommentElement.value = assignment?.removedComment ?? ''
+
+		iconElement.src = label.icon
+		nameElement.textContent = label.name
+
 		const commentAutocomplete = new CommentAutocomplete(
 			commentElement,
 			labelElement.querySelector('.comment-suggestions'),
 			query => getCommentSuggestions(this.#assignments, label.id, query)
 		)
+		const removedCommentAutocomplete = new CommentAutocomplete(
+			removedCommentElement,
+			labelElement.querySelector('.removal-comment-suggestions'),
+			query => getCommentSuggestions(this.#assignments, label.id, query, { removed: true })
+		)
+
+		this.#commentAutocompletes.push(commentAutocomplete, removedCommentAutocomplete)
 
 		const metaElement = labelElement.querySelector('.assignment-meta')
-		this.#commentAutocompletes.push(commentAutocomplete)
-		checkboxElement.addEventListener('change', () => {
-			metaElement.hidden = !(checkboxElement.checked && assignment)
-			commentElement.disabled = this.#saving || !checkboxElement.checked
-			commentElement.parentElement.hidden = !checkboxElement.checked
-			if (!checkboxElement.checked) commentAutocomplete.close()
-		})
-
-		labelElement.querySelector('.icon').src = label.icon
-		labelElement.querySelector('.name').textContent = label.name
-
 		const channelElement = labelElement.querySelector('.assigned-channel')
 		const channel = assignment?.formattedChannel ?? ''
 
-		metaElement.hidden = !assignment
 		labelElement.querySelector('.assigned-at').textContent = assignment?.formattedAssignedAt ?? ''
 		channelElement.querySelector('strong').textContent = channel ? `@${channel}` : ''
 		channelElement.hidden = !channel
+
+		const removalMetaElement = labelElement.querySelector('.removal-meta')
+		const removedChannelElement = labelElement.querySelector('.removed-channel')
+		const removedChannel = assignment?.formattedRemovedChannel ?? ''
+
+		labelElement.querySelector('.removed-at').textContent = assignment?.formattedRemovedAt ?? ''
+		removedChannelElement.querySelector('strong').textContent = removedChannel ? `@${removedChannel}` : ''
+		removedChannelElement.hidden = !removedChannel
+
+		const syncState = () => {
+			const checked = checkboxElement.checked
+			const removed = checked && removedElement.checked
+
+			checkboxElement.disabled = this.#saving
+			metaElement.hidden = !(checked && assignment)
+			detailsElement.hidden = !checked
+			commentElement.parentElement.hidden = !checked
+			commentElement.disabled = this.#saving || !checked
+			fadedElement.disabled = this.#saving || !checked
+			removedElement.disabled = this.#saving || !checked
+			removalDetailsElement.hidden = !removed
+			removalMetaElement.hidden = !(removed && assignment?.removedAt)
+			removedCommentElement.disabled = this.#saving || !removed
+			iconElement.classList.toggle('faded', checked && fadedElement.checked)
+			nameElement.classList.toggle('removed', removed)
+
+			if (!checked) commentAutocomplete.close()
+			if (!removed) removedCommentAutocomplete.close()
+		}
+
+		syncState()
+		checkboxElement.addEventListener('change', syncState)
+		fadedElement.addEventListener('change', syncState)
+		removedElement.addEventListener('change', () => {
+			fadedElement.checked = false
+			syncState()
+		})
+
 		const fieldset = labelElement.querySelector('fieldset')
 
 		fieldset.querySelector('.chatter-labels-check').hidden = !label.script?.trim()
@@ -426,9 +495,16 @@ export class LabelsElement {
 		this.#submitButtonElement.disabled = saving || this.#submitButtonElement.classList.contains('saved')
 		this.#submitButtonElement.setAttribute('aria-busy', String(saving))
 		this.#formElement.querySelectorAll('input[name="label"]').forEach(checkbox => {
+			const fieldset = checkbox.closest('fieldset')
+			const removedCheckbox = fieldset.querySelector('input[name="removed"]')
+
 			checkbox.disabled = saving
-			checkbox.closest('fieldset').querySelector('input[name="comment"]').disabled = saving || !checkbox.checked
-			this.#renderCheck(checkbox.closest('fieldset'), this.#checks.get(checkbox.value))
+			fieldset.querySelector('input[name="comment"]').disabled = saving || !checkbox.checked
+			fieldset.querySelector('input[name="faded"]').disabled = saving || !checkbox.checked
+			removedCheckbox.disabled = saving || !checkbox.checked
+			fieldset.querySelector('input[name="removedComment"]').disabled =
+				saving || !checkbox.checked || !removedCheckbox.checked
+			this.#renderCheck(fieldset, this.#checks.get(checkbox.value))
 		})
 	}
 
@@ -445,19 +521,26 @@ export class LabelsElement {
 			))
 			const selected = Array.from(
 				this.#formElement.querySelectorAll('input[name="label"]:checked'),
-				checkbox => ({
-					labelId: checkbox.value,
-					comment: checkbox.closest('fieldset').querySelector('input[name="comment"]').value
-				})
+				checkbox => {
+					const fieldset = checkbox.closest('fieldset')
+
+					return {
+						labelId: checkbox.value,
+						comment: fieldset.querySelector('input[name="comment"]').value,
+						faded: fieldset.querySelector('input[name="faded"]').checked,
+						removed: fieldset.querySelector('input[name="removed"]').checked,
+						removedComment: fieldset.querySelector('input[name="removedComment"]').value
+					}
+				}
 			)
-			const assignedAtFallback = new Date().toISOString()
+			const now = new Date().toISOString()
 			const mergeAssignments = (currentAssignments, currentLabels) => {
 				const kept = currentAssignments.filter(assignment => {
 					return assignment.user.id != this.#user.id || !shownLabelIds.has(String(assignment.label.id))
 				})
 				const newAssignments = []
 
-				for (const { labelId, comment } of selected) {
+				for (const { labelId, comment, faded, removed, removedComment } of selected) {
 					const label = currentLabels.find(item => item.id == labelId)
 
 					if (!label) continue
@@ -469,25 +552,28 @@ export class LabelsElement {
 						this.#assignments.find(
 							assignment => assignment.user.id == this.#user.id && assignment.label.id == labelId
 						)
-					let channel = existing ? existing.channel : resolvedChannel
-
-					if (existing?.channel && resolvedChannel) {
-						if (existing.channel.id && resolvedChannel.id &&
-							String(existing.channel.id) === String(resolvedChannel.id) &&
-							resolvedChannel.login && existing.channel.login !== resolvedChannel.login) {
-							channel = { id: existing.channel.id, login: resolvedChannel.login }
-						} else if (!existing.channel.id && existing.channel.login &&
-							existing.channel.login === resolvedChannel.login && resolvedChannel.id) {
-							channel = resolvedChannel
-						}
-					}
+					const channel = existing
+						? mergeSameChannel(existing.channel, resolvedChannel)
+						: resolvedChannel
+					const removedAt = removed
+						? existing?.removedAt ?? now
+						: null
+					const removedChannel = removed
+						? existing?.removedAt
+							? mergeSameChannel(existing.removedChannel, resolvedChannel)
+							: resolvedChannel
+						: null
 
 					newAssignments.push(new Assignment({
 						user: this.#user,
 						label,
-						assignedAt: existing?.assignedAt ?? assignedAtFallback,
+						assignedAt: existing?.assignedAt ?? now,
 						comment,
-						channel
+						channel,
+						faded,
+						removedAt,
+						removedComment: removed ? removedComment : '',
+						removedChannel
 					}))
 				}
 

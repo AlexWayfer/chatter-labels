@@ -110,10 +110,18 @@ export function twitchBadgeTitle(setId) {
 	return twitchBadgeTitles.get(setId.trim().toLowerCase())
 }
 
-export function formatLabelTitle(label, comment) {
+export function formatLabelTitle(label, comment, { removed = false, removedAt = '', removedComment = '' } = {}) {
 	const trimmed = comment?.trim()
+	const firstLine = trimmed ? `${label.name} (${trimmed})` : label.name
 
-	return trimmed ? `${label.name} (${trimmed})` : label.name
+	if (!removed) return firstLine
+
+	const trimmedRemovedAt = removedAt?.trim() ?? ''
+	const trimmedRemovedComment = removedComment?.trim() ?? ''
+	const prefix = trimmedRemovedAt ? `Removed ${trimmedRemovedAt}` : 'Removed'
+	const secondLine = trimmedRemovedComment ? `${prefix}: ${trimmedRemovedComment}` : prefix
+
+	return `${firstLine}\n${secondLine}`
 }
 
 export function collapseIcons(

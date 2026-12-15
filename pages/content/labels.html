@@ -34,16 +34,44 @@
 				<span class="assigned-channel" hidden>on <strong></strong></span>
 			</span>
 		</label>
-		<label class="comment">
-			<input
-				type="text"
-				name="comment"
-				autocomplete="off"
-				placeholder="Comment (optional)"
-				aria-label="Comment (optional)"
-			/>
-			<ul class="comment-suggestions" hidden></ul>
-		</label>
+		<div class="assignment-details" hidden>
+			<label class="comment">
+				<input
+					type="text"
+					name="comment"
+					autocomplete="off"
+					placeholder="Comment (optional)"
+					aria-label="Comment (optional)"
+				/>
+				<ul class="comment-suggestions" hidden></ul>
+			</label>
+			<div class="assignment-flags">
+				<label class="assignment-flag">
+					<input type="checkbox" name="faded" />
+					<span>Faded badge</span>
+				</label>
+				<label class="assignment-flag">
+					<input type="checkbox" name="removed" />
+					<span>Removed</span>
+				</label>
+			</div>
+			<div class="removal-details" hidden>
+				<span class="removal-meta" hidden>
+					Removed <span class="removed-at"></span>
+					<span class="removed-channel" hidden>on <strong></strong></span>
+				</span>
+				<label class="comment removal-comment">
+					<input
+						type="text"
+						name="removedComment"
+						autocomplete="off"
+						placeholder="Removal reason (optional)"
+						aria-label="Removal reason (optional)"
+					/>
+					<ul class="comment-suggestions removal-comment-suggestions" hidden></ul>
+				</label>
+			</div>
+		</div>
 		<div class="chatter-labels-check" hidden>
 			<button type="button" class="check-label">Check</button>
 			<button type="button" class="cancel-check" hidden>Stop</button>

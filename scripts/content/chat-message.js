@@ -265,7 +265,7 @@ export class ChatMessage {
 		}
 
 		const activeLabelIds = new Set()
-		const children = shownLabels.map(({ label, comment }) => {
+		const children = shownLabels.map(({ label, comment, faded, removed, removedAt, removedComment }) => {
 			const id = String(label.id)
 			let iconElement = this.#labelElements.get(id)
 
@@ -277,7 +277,8 @@ export class ChatMessage {
 			}
 			iconElement.src = label.icon
 			iconElement.alt = label.name
-			iconElement.title = formatLabelTitle(label, comment)
+			iconElement.classList.toggle('faded', Boolean(faded))
+			iconElement.title = formatLabelTitle(label, comment, { removed, removedAt, removedComment })
 			if (previouslyShownLabelIds && !previouslyShownLabelIds.has(id)) {
 				this.#markExpanding(iconElement)
 			}
@@ -295,7 +296,9 @@ export class ChatMessage {
 		if (hiddenCount > 0) {
 			const hiddenTitles = [
 				...hiddenBadgeIndices.map(index => this.#badgeTitle(badges[index])),
-				...hiddenLabels.map(({ label, comment }) => formatLabelTitle(label, comment))
+				...hiddenLabels.map(({ label, comment, removed, removedAt, removedComment }) => {
+					return formatLabelTitle(label, comment, { removed, removedAt, removedComment })
+				})
 			]
 
 			children.push(this.#updateMoreElement(hiddenCount, hiddenTitles))
@@ -337,7 +340,7 @@ export class ChatMessage {
 			? titles.join('\n')
 			: actionLabel
 		const ariaLabel = titles.length
-			? `${actionLabel}: ${titles.join(', ')}`
+			? `${actionLabel}: ${titles.map(entry => entry.replaceAll('\n', ' — ')).join(', ')}`
 			: actionLabel
 
 		if (this.#moreElement.textContent !== text) this.#moreElement.textContent = text
@@ -516,7 +519,21 @@ export class ChatMessage {
 
 			const assignment = userAssignments.find(assignment => assignment.label?.id == label.id)
 
-			return assignment ? [{ label, comment: assignment.comment?.trim() }] : []
+			if (!assignment) return []
+
+			const removed = Boolean(assignment.removedAt)
+			const faded = Boolean(assignment.faded)
+
+			if (removed && !faded) return []
+
+			return [{
+				label,
+				comment: assignment.comment?.trim(),
+				faded,
+				removed,
+				removedAt: assignment.formattedRemovedAt ?? '',
+				removedComment: assignment.removedComment?.trim() ?? ''
+			}]
 		})
 	}
 }

@@ -1060,3 +1060,49 @@ test('labels VOD chat messages across native Twitch and FrankerFaceZ DOM, collap
 	}
 	assert.equal(list.querySelector('.chatter-labels-icon')?.alt, 'Friend')
 })
+
+test('renders faded active and removed badges, hides removed non-faded badges without taking badgeLimit slots', async () => {
+	for (const chat of chats) chat.destroy()
+	storage.labels = [
+		{ id: 'tentative', enabled: true, name: 'Tentative', icon: 'https://example.com/tentative.png' },
+		{ id: 'removed-hidden', enabled: true, name: 'RemovedHidden', icon: 'https://example.com/hidden.png' },
+		{ id: 'removed-faded', enabled: true, name: 'RemovedFaded', icon: 'https://example.com/removed.png' },
+		{ id: 'solid', enabled: true, name: 'Solid', icon: 'https://example.com/solid.png' }
+	]
+	storage.assignments = [
+		{ user: { id: '1' }, label: { id: 'tentative' }, comment: 'Unsure', faded: true },
+		{
+			user: { id: '1' },
+			label: { id: 'removed-hidden' },
+			comment: 'Old issue',
+			faded: false,
+			removedAt: '2026-12-13T10:00:00Z',
+			formattedRemovedAt: '12/13/2026, 01:00 PM',
+			removedComment: 'Cleared'
+		},
+		{
+			user: { id: '1' },
+			label: { id: 'removed-faded' },
+			comment: 'Rude',
+			faded: true,
+			removedAt: '2026-12-13T10:15:00Z',
+			formattedRemovedAt: '12/13/2026, 01:15 PM',
+			removedComment: 'Apologized'
+		},
+		{ user: { id: '1' }, label: { id: 'solid' }, comment: 'Confirmed', faded: false }
+	]
+	chats = await Chat.createAll(storage)
+
+	// Default badgeLimit is 3: because 'removed-hidden' does not take a slot, all 3 visible labels fit with no +N more!
+	const wrapper = attach(`<div class="chat-scrollable-area__message-container">${messageHTML('1')}</div>`)
+	const icons = [...wrapper.querySelectorAll('.chatter-labels-icon')]
+
+	assert.deepEqual(icons.map(icon => icon.alt), ['Tentative', 'RemovedFaded', 'Solid'])
+	assert.equal(wrapper.querySelector('.chatter-labels-more'), null)
+	assert.equal(icons[0].classList.contains('faded'), true)
+	assert.equal(icons[0].title, 'Tentative (Unsure)')
+	assert.equal(icons[1].classList.contains('faded'), true)
+	assert.equal(icons[1].title, 'RemovedFaded (Rude)\nRemoved 12/13/2026, 01:15 PM: Apologized')
+	assert.equal(icons[2].classList.contains('faded'), false)
+	assert.equal(icons[2].title, 'Solid (Confirmed)')
+})

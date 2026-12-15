@@ -564,3 +564,176 @@ test('preserves concurrent CustomTV assignments and new labels when saving or sy
 		mainStorage.destroy?.()
 	}
 })
+
+test('manages faded badge, removal reason/date/channel, reset on toggle, reactivation, and full deletion in popup', async () => {
+	const { storage } = setup()
+	const user = new User({ id: 'target', login: 'target', username: 'Target' })
+
+	// Seed another user's removed assignment to test separate removal-reason autocomplete
+	const { Assignment } = await import('../scripts/models/assignment.js')
+
+	storage.assignments = [
+		new Assignment({
+			user: new User({ id: 'other', login: 'other', username: 'Other' }),
+			label: storage.labels[0],
+			assignedAt: '2026-12-01T10:00:00.000Z',
+			comment: 'Stream friend',
+			removedAt: '2026-12-02T10:00:00.000Z',
+			removedComment: 'Turned toxic'
+		})
+	]
+
+	// 1. Assign tentative (faded) label on melharucos
+	const editor1 = await LabelsElement.create(user, storage, null, { id: '10', login: 'melharucos' })
+
+	document.body.append(editor1.element)
+	try {
+		const mainCheckbox = editor1.element.querySelector('input[name="label"]')
+		const fadedCheckbox = editor1.element.querySelector('input[name="faded"]')
+		const removedCheckbox = editor1.element.querySelector('input[name="removed"]')
+		const commentInput = editor1.element.querySelector('input[name="comment"]')
+
+		assert.equal(editor1.element.querySelector('.assignment-details').hidden, true)
+		mainCheckbox.checked = true
+		mainCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		assert.equal(editor1.element.querySelector('.assignment-details').hidden, false)
+		assert.equal(editor1.element.querySelector('.removal-details').hidden, true)
+
+		fadedCheckbox.checked = true
+		fadedCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		assert.equal(editor1.element.querySelector('.icon').classList.contains('faded'), true)
+		assert.equal(editor1.element.querySelector('.name').classList.contains('removed'), false)
+		assert.equal(removedCheckbox.checked, false)
+
+		commentInput.value = 'Unsure friend'
+		editor1.element.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+
+		const saved1 = storage.assignments.find(item => item.user.id === 'target')
+
+		assert.equal(saved1.faded, true)
+		assert.equal(saved1.removed, false)
+		assert.equal(saved1.comment, 'Unsure friend')
+		assert.deepEqual(saved1.channel, { id: '10', login: 'melharucos' })
+	} finally {
+		editor1.unsubscribe()
+		editor1.element.remove()
+	}
+
+	const originalAssignedAt = storage.assignments.find(item => item.user.id === 'target').assignedAt
+
+	// 2. Reopen on forsen, mark Removed -> resets Faded badge automatically, then opt in to Faded badge & save removal reason
+	const editor2 = await LabelsElement.create(user, storage, null, { id: '20', login: 'forsen' })
+
+	document.body.append(editor2.element)
+	try {
+		assert.equal(editor2.element.querySelector('input[name="faded"]').checked, true)
+		assert.equal(editor2.element.querySelector('.icon').classList.contains('faded'), true)
+
+		const removedCheckbox = editor2.element.querySelector('input[name="removed"]')
+
+		removedCheckbox.checked = true
+		removedCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+
+		// Toggling Removed resets Faded badge to false
+		assert.equal(editor2.element.querySelector('input[name="faded"]').checked, false)
+		assert.equal(editor2.element.querySelector('.icon').classList.contains('faded'), false)
+		assert.equal(editor2.element.querySelector('.name').classList.contains('removed'), true)
+		assert.equal(editor2.element.querySelector('.removal-details').hidden, false)
+
+		const removedCommentInput = editor2.element.querySelector('input[name="removedComment"]')
+		const removalSuggestions = editor2.element.querySelector('.removal-comment-suggestions')
+
+		removedCommentInput.dispatchEvent(new Event('focus'))
+		assert.deepEqual(
+			Array.from(removalSuggestions.children, item => item.textContent),
+			['Turned toxic']
+		)
+
+		// Opt back into faded badge and set removal reason
+		const fadedCheckbox = editor2.element.querySelector('input[name="faded"]')
+
+		fadedCheckbox.checked = true
+		fadedCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		removedCommentInput.value = 'Apologized'
+
+		editor2.element.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+
+		const saved2 = storage.assignments.find(item => item.user.id === 'target')
+
+		assert.equal(saved2.assignedAt, originalAssignedAt)
+		assert.deepEqual(saved2.channel, { id: '10', login: 'melharucos' })
+		assert.equal(saved2.comment, 'Unsure friend')
+		assert.equal(saved2.removed, true)
+		assert.equal(saved2.faded, true)
+		assert.ok(saved2.removedAt)
+		assert.equal(saved2.removedComment, 'Apologized')
+		assert.deepEqual(saved2.removedChannel, { id: '20', login: 'forsen' })
+		assert.equal(editor2.element.querySelector('.removal-meta').hidden, false)
+		assert.equal(editor2.element.querySelector('.removed-channel strong').textContent, '@forsen')
+	} finally {
+		editor2.unsubscribe()
+		editor2.element.remove()
+	}
+
+	const originalRemovedAt = storage.assignments.find(item => item.user.id === 'target').removedAt
+
+	// 3. Reopen on third channel: editing comment preserves removedAt/removedChannel; unchecking Removed reactivates & resets Faded
+	const editor3 = await LabelsElement.create(user, storage, null, { id: '30', login: 'xqc' })
+
+	document.body.append(editor3.element)
+	try {
+		editor3.element.querySelector('input[name="removedComment"]').value = 'Apologized twice'
+		editor3.element.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+
+		const saved3 = storage.assignments.find(item => item.user.id === 'target')
+
+		assert.equal(saved3.removedAt, originalRemovedAt)
+		assert.deepEqual(saved3.removedChannel, { id: '20', login: 'forsen' })
+		assert.equal(saved3.removedComment, 'Apologized twice')
+
+		// Now uncheck Removed to reactivate -> resets Faded badge and clears removal fields on save
+		const removedCheckbox = editor3.element.querySelector('input[name="removed"]')
+
+		removedCheckbox.checked = false
+		removedCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		assert.equal(editor3.element.querySelector('input[name="faded"]').checked, false)
+		assert.equal(editor3.element.querySelector('.removal-details').hidden, true)
+
+		editor3.element.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+
+		const reactivated = storage.assignments.find(item => item.user.id === 'target')
+
+		assert.equal(reactivated.removed, false)
+		assert.equal(reactivated.removedAt, null)
+		assert.equal(reactivated.removedComment, '')
+		assert.equal(reactivated.removedChannel, null)
+		assert.equal(reactivated.faded, false)
+		assert.equal(reactivated.assignedAt, originalAssignedAt)
+		assert.equal(reactivated.comment, 'Unsure friend')
+
+		// Unchecking main checkbox hides meta immediately, restores it if re-checked, and deletes record on save
+		const mainCheckbox = editor3.element.querySelector('input[name="label"]')
+
+		assert.equal(editor3.element.querySelector('.assignment-meta').hidden, false)
+		mainCheckbox.checked = false
+		mainCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		assert.equal(editor3.element.querySelector('.assignment-meta').hidden, true)
+		assert.equal(editor3.element.querySelector('.assignment-details').hidden, true)
+		mainCheckbox.checked = true
+		mainCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		assert.equal(editor3.element.querySelector('.assignment-meta').hidden, false)
+
+		mainCheckbox.checked = false
+		mainCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+		editor3.element.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+		await setImmediate()
+		assert.equal(storage.assignments.some(item => item.user.id === 'target'), false)
+	} finally {
+		editor3.unsubscribe()
+		editor3.element.remove()
+	}
+})

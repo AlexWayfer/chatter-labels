@@ -9,7 +9,18 @@ import { MainStorage } from '../scripts/storage/main.js'
 const { window } = new JSDOM(await readFile(new URL('../pages/options.html', import.meta.url), 'utf8'))
 
 globalThis.document = window.document
-const { AssignmentsList } = await import('../scripts/options/assignments-list.js')
+const { AssignmentsList, applyAssignmentEdit } = await import('../scripts/options/assignments-list.js')
+
+const flushPendingEdits = async (list, storage, labelId, now = '2026-12-13T12:00:00.000Z') => {
+	const edits = list.takePendingEdits()
+
+	await storage.update('assignments', assignments => assignments.map(existing => {
+		const edit = existing.label.id == labelId ? edits.get(String(existing.user.id)) : undefined
+
+		return edit === undefined ? existing : applyAssignmentEdit(existing, edit, now)
+	}))
+}
+
 afterEach(() => {
 	mock.restoreAll()
 	document.querySelectorAll('body > .assignments').forEach(element => element.remove())
@@ -49,32 +60,23 @@ test('adds a shared comment, edits and clears it while preserving dates and othe
 	assert.equal(element.querySelector('.add-assignments [name="comment"]').value, '')
 	assert.deepEqual(storage.assignments.map(assignment => assignment.comment), ['Reason <plain text>', 'Reason <plain text>'])
 	const assignedAt = storage.assignments[0].assignedAt
-	const submitComment = async value => {
-		const form = element.querySelector('li form')
+	const saveComment = async value => {
+		const input = element.querySelector('li input[name="comment"]')
 
-		form.querySelector('[name="comment"]').value = value
-		form.dispatchEvent(new window.Event('submit', { cancelable: true }))
+		input.value = value
+		input.dispatchEvent(new window.Event('input', { bubbles: true }))
+		await flushPendingEdits(list, storage, label.id)
 		await setImmediate()
 	}
 
+	assert.equal(element.querySelector('li button[type="submit"]'), null)
 	assert.equal(element.querySelector('li input[name="comment"]').value, 'Reason <plain text>')
 	assert.equal(element.querySelector('li details').open, true)
-	await submitComment('Changed')
+	await saveComment('Changed')
 	assert.equal(storage.assignments[0].comment, 'Changed')
 	assert.equal(storage.assignments[0].assignedAt, assignedAt)
 	assert.equal(storage.assignments[1].comment, 'Reason <plain text>')
-	const set = mock.method(storage, 'set', async () => {
-		throw new Error('Storage unavailable')
-	})
-
-	await submitComment('Unsaved reason')
-	assert.equal(element.querySelector('li [name="comment"]').value, 'Unsaved reason')
-	assert.equal(element.querySelector('li [name="comment"]').disabled, false)
-	assert.equal(element.querySelector('li button[type="submit"]').disabled, false)
-	assert.equal(element.querySelector('li .error').textContent, 'Storage unavailable')
-	assert.equal(storage.assignments[0].comment, 'Changed')
-	set.mock.restore()
-	await submitComment('')
+	await saveComment('')
 	assert.equal(storage.assignments[0].comment, '')
 	assert.equal(element.querySelector('li details').open, false)
 	assert.equal(element.querySelectorAll('li details')[1].open, true)
@@ -106,32 +108,32 @@ const setupEditors = async () => {
 	}
 	const storage = new MainStorage(provider)
 	const assignments = await storage.get('assignments')
+	const lists = []
 	const elements = labels.map(label => {
 		const element = document.querySelector('template#label').content.cloneNode(true).querySelector('.assignments')
 
 		document.body.append(element)
-		new AssignmentsList(element, storage, label, assignments)
+		lists.push(new AssignmentsList(element, storage, label, assignments))
 		return element
 	})
 	const field = (list, row) => elements[list].querySelectorAll('li input[name="comment"]')[row]
-	const submit = (list, row, value) => {
-		const input = field(list, row)
 
-		input.value = value
-		input.form.dispatchEvent(new window.Event('submit', { cancelable: true }))
-	}
-
-	return { storage, provider, elements, field, submit }
+	return { storage, provider, elements, lists, labels, field }
 }
 
-test('preserves drafts, focus and expanded state when saving or sorting other assignments', async () => {
-	const { elements, field, submit } = await setupEditors()
+test('preserves drafts, focus and expanded state when other assignments update or sort order changes', async () => {
+	const { storage, elements, field } = await setupEditors()
 	const draft = field(0, 1)
 
 	draft.value = 'Draft two'
 	draft.focus()
-	submit(0, 0, 'Saved one')
+	await storage.update('assignments', assignments => assignments.map(assignment => {
+		return assignment.label.id === 'friend' && assignment.user.id === 'one'
+			? new assignment.constructor({ ...assignment, comment: 'Saved one' })
+			: assignment
+	}))
 	await setImmediate()
+	assert.equal(field(0, 0).value, 'Saved one')
 	assert.equal(field(0, 1), draft)
 	assert.equal(draft.value, 'Draft two')
 	assert.equal(document.activeElement, draft)
@@ -143,61 +145,6 @@ test('preserves drafts, focus and expanded state when saving or sorting other as
 	assert.equal(field(0, 0), draft)
 	assert.equal(field(0, 0).value, 'Draft two')
 	assert.equal(details.open, false)
-})
-
-test('serializes overlapping comment saves across lists using the latest assignments', async () => {
-	const { provider, field, submit, storage } = await setupEditors()
-	let finish
-	const write = mock.method(provider, 'set', async (key, value) => {
-		await new Promise(resolve => {
-			finish = () => {
-				provider.data[key] = value
-				resolve()
-			}
-		})
-	})
-
-	submit(0, 0, 'Changed friend one')
-	submit(1, 1, 'Changed other two')
-	await setImmediate()
-	assert.equal(write.mock.callCount(), 1)
-	assert.equal(field(1, 1).disabled, true)
-	finish()
-	await setImmediate()
-	assert.equal(write.mock.callCount(), 2)
-	assert.equal(field(1, 1).disabled, true)
-	finish()
-	await setImmediate()
-	assert.deepEqual((await storage.get('assignments')).map(assignment => assignment.comment), [
-		'Changed friend one', 'Original two', 'Original one', 'Changed other two'
-	])
-	assert.equal(field(0, 0).disabled, false)
-	assert.equal(field(1, 1).disabled, false)
-})
-
-test('continues queued saves after a failed write and keeps the failed draft for retry', async () => {
-	const { provider, field, submit, storage } = await setupEditors()
-	let attempts = 0
-
-	mock.method(provider, 'set', async (key, value) => {
-		if (++attempts === 1) throw new Error('Storage unavailable')
-		provider.data[key] = value
-	})
-
-	submit(0, 0, 'Failed draft')
-	submit(0, 1, 'Saved two')
-	await setImmediate()
-	assert.equal(field(0, 0).value, 'Failed draft')
-	assert.equal(field(0, 0).disabled, false)
-	assert.equal(field(0, 0).form.querySelector('.error').textContent, 'Storage unavailable')
-	assert.deepEqual((await storage.get('assignments')).slice(0, 2).map(assignment => assignment.comment), [
-		'Original one', 'Saved two'
-	])
-	submit(0, 0, 'Retried one')
-	await setImmediate()
-	assert.deepEqual((await storage.get('assignments')).slice(0, 2).map(assignment => assignment.comment), [
-		'Retried one', 'Saved two'
-	])
 })
 
 test('updates clean comments from storage while preserving local drafts and removes deleted rows', async () => {
@@ -340,4 +287,150 @@ test('renders assignment channel when present and hides it when absent', () => {
 	assert.equal(channels[0].hidden, false)
 	assert.equal(channels[1].querySelector('strong').textContent, '')
 	assert.equal(channels[1].hidden, true)
+})
+
+test('splits active and removed count, renders status markers, and edits faded/removed fields in row form', async () => {
+	const { Assignment } = await import('../scripts/models/assignment.js')
+	const { User } = await import('../scripts/models/user.js')
+	const label = { id: 'offensive', name: 'Offensive' }
+	const element = document.querySelector('template#label').content.cloneNode(true).querySelector('.assignments')
+
+	document.body.append(element)
+	const storage = {
+		assignments: [
+			new Assignment({
+				user: new User({ id: '1', username: 'ActiveUser', login: 'activeuser' }),
+				label,
+				assignedAt: '2026-12-01T10:00:00Z',
+				comment: 'Tentative',
+				faded: true
+			}),
+			new Assignment({
+				user: new User({ id: '2', username: 'Amnestied', login: 'amnestied' }),
+				label,
+				assignedAt: '2026-12-02T10:00:00Z',
+				comment: 'Rude',
+				channel: { id: '10', login: 'melharucos' },
+				faded: false,
+				removedAt: '2026-12-10T12:00:00Z',
+				removedComment: 'Apologized',
+				removedChannel: { id: '20', login: 'forsen' }
+			})
+		],
+		async set(_key, assignments) {
+			this.assignments = assignments
+			this.callback?.(assignments)
+		},
+		async update(key, updater) {
+			const next = updater(this.assignments)
+
+			await this.set(key, next)
+			return next
+		},
+		subscribe(_key, callback) {
+			this.callback = callback
+			return () => {}
+		}
+	}
+
+	const list = new AssignmentsList(element, storage, label, storage.assignments)
+
+	// Counter splits active and removed
+	assert.equal(element.querySelector('.count').textContent, '1, +1 removed')
+
+	const rows = [...element.querySelectorAll('li')]
+
+	// Row 0: ActiveUser (faded)
+	assert.equal(rows[0].classList.contains('faded'), true)
+	assert.equal(rows[0].classList.contains('removed'), false)
+	assert.equal(rows[0].querySelector('.faded-status').hidden, false)
+	assert.equal(rows[0].querySelector('.comment-status').hidden, false)
+	assert.equal(rows[0].querySelector('.comment-status').title, 'Tentative')
+	assert.equal(rows[0].querySelector('.removed-meta').hidden, true)
+	assert.equal(rows[0].querySelector('input[name="faded"]').checked, true)
+	assert.equal(rows[0].querySelector('input[name="removed"]').checked, false)
+	assert.equal(rows[0].querySelector('.removal-comment-field').hidden, true)
+
+	// Row 1: Amnestied (removed, not faded)
+	assert.equal(rows[1].classList.contains('removed'), true)
+	assert.equal(rows[1].classList.contains('faded'), false)
+	assert.equal(rows[1].querySelector('.faded-status').hidden, true)
+	assert.equal(rows[1].querySelector('.comment-status').hidden, false)
+	assert.equal(rows[1].querySelector('.comment-status').title, 'Rude\nRemoved: Apologized')
+	assert.equal(rows[1].querySelector('.removed-meta').hidden, false)
+	assert.equal(rows[1].querySelector('.removed-channel strong').textContent, '@forsen')
+	assert.equal(rows[1].querySelector('input[name="removed"]').checked, true)
+	assert.equal(rows[1].querySelector('.removal-comment-field').hidden, false)
+	assert.equal(rows[1].querySelector('input[name="removedComment"]').value, 'Apologized')
+
+	// Toggling Removed on Row 0 resets Faded badge to false and reveals removal reason input
+	const row0Removed = rows[0].querySelector('input[name="removed"]')
+
+	row0Removed.checked = true
+	row0Removed.dispatchEvent(new window.Event('change', { bubbles: true }))
+	assert.equal(rows[0].querySelector('input[name="faded"]').checked, false)
+	assert.equal(rows[0].querySelector('.faded-status').hidden, true)
+	assert.equal(rows[0].classList.contains('faded'), false)
+	assert.equal(rows[0].classList.contains('removed'), true)
+	assert.equal(rows[0].querySelector('.removal-comment-field').hidden, false)
+
+	// Removal reason input suggests past removal reasons for this label separately from assignment comments
+	const row0RemovedComment = rows[0].querySelector('input[name="removedComment"]')
+
+	row0RemovedComment.dispatchEvent(new window.Event('focus'))
+	assert.deepEqual(
+		Array.from(rows[0].querySelector('.removal-comment-suggestions').children, item => item.textContent),
+		['Apologized']
+	)
+
+	row0RemovedComment.value = 'False positive'
+	await flushPendingEdits(list, storage, label.id)
+	await setImmediate()
+
+	assert.equal(storage.assignments[0].removed, true)
+	assert.equal(storage.assignments[0].faded, false)
+	assert.equal(storage.assignments[0].removedComment, 'False positive')
+	assert.equal(element.querySelector('.count').textContent, '0, +2 removed')
+
+	// Reactivating Row 1 clears removal state and updates count back to '1, +1 removed' -> then reactivating Row 0 -> '2'
+	rows[1].querySelector('input[name="removed"]').checked = false
+	rows[1].querySelector('input[name="removed"]').dispatchEvent(new window.Event('change', { bubbles: true }))
+	await flushPendingEdits(list, storage, label.id)
+	await setImmediate()
+	assert.equal(storage.assignments[1].removed, false)
+	assert.equal(element.querySelector('.count').textContent, '1, +1 removed')
+
+	rows[0].querySelector('input[name="removed"]').checked = false
+	rows[0].querySelector('input[name="removed"]').dispatchEvent(new window.Event('change', { bubbles: true }))
+	await flushPendingEdits(list, storage, label.id)
+	await setImmediate()
+	assert.equal(element.querySelector('.count').textContent, '2')
+
+	// Commentless row with faded=true auto-opens details to show checkbox, and collapses once faded is cleared
+	await storage.set('assignments', [
+		new Assignment({
+			user: new User({ id: '3', username: 'QuietFaded', login: 'quietfaded' }),
+			label,
+			assignedAt: '2026-12-03T10:00:00Z',
+			faded: true
+		})
+	])
+	const quietRow = element.querySelector('li')
+
+	assert.equal(quietRow.querySelector('details').open, true)
+	assert.equal(quietRow.querySelector('.comment-status').hidden, true)
+	quietRow.querySelector('input[name="comment"]').value = 'Draft note'
+	quietRow.querySelector('input[name="comment"]').dispatchEvent(new window.Event('input', { bubbles: true }))
+	assert.equal(quietRow.querySelector('.comment-status').hidden, false)
+	assert.equal(quietRow.querySelector('.comment-status').title, 'Draft note')
+	quietRow.querySelector('input[name="comment"]').value = ''
+	quietRow.querySelector('input[name="comment"]').dispatchEvent(new window.Event('input', { bubbles: true }))
+	assert.equal(quietRow.querySelector('.comment-status').hidden, true)
+	assert.equal(quietRow.querySelector('.comment-status').hasAttribute('title'), false)
+	quietRow.querySelector('input[name="faded"]').checked = false
+	quietRow.querySelector('input[name="faded"]').dispatchEvent(new window.Event('change', { bubbles: true }))
+	assert.equal(quietRow.querySelector('.faded-status').hidden, true)
+	await flushPendingEdits(list, storage, label.id)
+	await setImmediate()
+	assert.equal(quietRow.querySelector('details').open, false)
 })

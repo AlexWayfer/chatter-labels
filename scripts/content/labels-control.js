@@ -94,14 +94,17 @@ export class LabelsControl {
 	}
 
 	#renderSummary() {
-		const assignedIds = new Set(this.#assignments
+		const byLabelId = new Map(this.#assignments
 			.filter(assignment => assignment.user.id == this.#user.id)
-			.map(assignment => String(assignment.label.id)))
-		const assigned = this.#labels.filter(label => assignedIds.has(String(label.id)))
+			.map(assignment => [String(assignment.label.id), assignment]))
+		const assigned = this.#labels.filter(label => byLabelId.has(String(label.id)))
 
 		this.#summary.replaceChildren(...assigned.map(label => {
+			const assignment = byLabelId.get(String(label.id))
 			const element = cloneTemplate('label-summary')
 
+			element.classList.toggle('faded', Boolean(assignment?.faded))
+			element.classList.toggle('removed', Boolean(assignment?.removedAt))
 			element.querySelector('img').src = label.icon
 			element.querySelector('.name').textContent = label.name
 			return element

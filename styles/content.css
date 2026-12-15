@@ -20,6 +20,15 @@
 			display: inline-flex;
 			align-items: center;
 			gap: 6px;
+
+			&.faded img {
+				opacity: 0.6;
+			}
+
+			&.removed .name {
+				text-decoration: line-through;
+				color: var(--color-text-alt-2);
+			}
 		}
 
 		img {
@@ -241,6 +250,12 @@
 		width: auto;
 		margin: 0 0.3rem 0.2rem 0;
 		vertical-align: middle;
+
+		&.faded {
+			--icon-opacity: 0.6;
+
+			opacity: var(--icon-opacity);
+		}
 	}
 
 	.chatter-labels-more {
@@ -477,7 +492,10 @@
 					}
 				}
 
-				.comment[hidden] {
+				.comment[hidden],
+				.assignment-details[hidden],
+				.removal-details[hidden],
+				.removal-meta[hidden] {
 					display: none;
 				}
 
@@ -528,7 +546,8 @@
 					}
 				}
 
-				input[name="comment"] {
+				input[name="comment"],
+				input[name="removedComment"] {
 					display: block;
 					box-sizing: border-box;
 					width: 100%;
@@ -538,6 +557,33 @@
 					background: var(--color-background-input);
 					color: var(--color-text-base);
 					font: inherit;
+				}
+
+				.assignment-flags {
+					display: flex;
+					flex-wrap: wrap;
+					align-items: center;
+					gap: 4px 12px;
+					padding: 0 2px 6px 22px;
+
+					label.assignment-flag {
+						display: inline-flex;
+						align-items: center;
+						padding: 0;
+						color: var(--color-text-alt-2);
+						font-size: 0.85em;
+					}
+				}
+
+				.removal-meta {
+					display: block;
+					margin: 0 2px 4px 22px;
+					color: var(--color-text-alt-2);
+					font-size: 0.8em;
+
+					.removed-channel strong {
+						font-weight: 600;
+					}
 				}
 
 				label {
@@ -560,6 +606,15 @@
 						width: auto;
 						margin-right: 4px;
 						vertical-align: middle;
+
+						&.faded {
+							opacity: 0.6;
+						}
+					}
+
+					.name.removed {
+						text-decoration: line-through;
+						color: var(--color-text-alt-2);
 					}
 
 					.assignment-meta {
@@ -567,6 +622,10 @@
 						margin: 4px 0 0 20px;
 						color: var(--color-text-alt-2);
 						font-size: 0.8em;
+
+						&[hidden] {
+							display: none;
+						}
 
 						.assigned-channel strong {
 							font-weight: 600;
@@ -661,7 +720,7 @@
 
 	to {
 		max-width: max-content;
-		opacity: 1;
+		opacity: var(--icon-opacity, 1);
 		transform: scale(1);
 	}
 }

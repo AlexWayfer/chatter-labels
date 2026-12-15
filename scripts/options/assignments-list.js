@@ -6,6 +6,21 @@ import { TwitchAPI } from '../twitch/api.js'
 import { confirm } from './confirm-dialog.js'
 import { Toast } from './toast.js'
 
+export function applyAssignmentEdit(
+	existing,
+	{ comment, faded, removed, removedComment },
+	now = new Date().toISOString()
+) {
+	return new Assignment({
+		...existing,
+		comment,
+		faded,
+		removedAt: removed ? existing.removedAt ?? now : null,
+		removedComment: removed ? removedComment : '',
+		removedChannel: removed && existing.removedAt ? existing.removedChannel : null
+	})
+}
+
 export class AssignmentsList {
 	#mainStorage
 	#element
@@ -153,20 +168,36 @@ export class AssignmentsList {
 	}
 
 	hasPendingChanges() {
-		return !!this.#textarea.value.trim() || this.takePendingComments().size > 0
+		return !!this.#textarea.value.trim() || this.takePendingEdits().size > 0
 	}
 
-	takePendingComments() {
+	takePendingEdits() {
 		const updates = new Map()
 
 		for (const row of this.#rows.values()) {
-			const comment = row.element.querySelector('input[name="comment"]')
+			const edit = this.#readRowEdit(row.element)
 
-			if (comment.value === row.savedComment) continue
-			updates.set(String(row.assignment.user.id), comment.value)
+			if (
+				edit.comment === row.savedComment &&
+				edit.faded === row.savedFaded &&
+				edit.removed === row.savedRemoved &&
+				(edit.removed ? edit.removedComment : '') === row.savedRemovedComment
+			) {
+				continue
+			}
+			updates.set(String(row.assignment.user.id), edit)
 		}
 
 		return updates
+	}
+
+	#readRowEdit(element) {
+		return {
+			comment: element.querySelector('input[name="comment"]').value,
+			faded: element.querySelector('input[name="faded"]').checked,
+			removed: element.querySelector('input[name="removed"]').checked,
+			removedComment: element.querySelector('input[name="removedComment"]').value
+		}
 	}
 
 	keepUnknownNicknames() {
@@ -210,9 +241,13 @@ export class AssignmentsList {
 		const labelAssignments = this.#sort(
 			this.#assignments.filter(assignment => assignment.label.id == this.#label.id)
 		)
+		const removedCount = labelAssignments.filter(assignment => Boolean(assignment.removedAt)).length
+		const activeCount = labelAssignments.length - removedCount
 
-		this.#countElement.textContent = labelAssignments.length
-		this.#copyButton.hidden = !labelAssignments.length
+		this.#countElement.textContent = removedCount
+			? `${activeCount}, +${removedCount} removed`
+			: String(activeCount)
+		this.#copyButton.hidden = !activeCount
 		this.#sortSelect.hidden = !labelAssignments.length
 		this.#toggleRemoveButton.hidden = !labelAssignments.length
 
@@ -222,6 +257,14 @@ export class AssignmentsList {
 			const key = String(assignment.user.id)
 			const row = this.#rows.get(key) ?? this.#createRow(assignment)
 			const comment = row.element.querySelector('input[name="comment"]')
+			const fadedInput = row.element.querySelector('input[name="faded"]')
+			const removedInput = row.element.querySelector('input[name="removed"]')
+			const removalField = row.element.querySelector('.removal-comment-field')
+			const removedComment = row.element.querySelector('input[name="removedComment"]')
+			const removed = Boolean(assignment.removedAt)
+			const faded = Boolean(assignment.faded)
+			const assignmentComment = assignment.comment ?? ''
+			const assignmentRemovedComment = assignment.removedComment ?? ''
 
 			row.assignment = assignment
 			row.element.querySelector('.username').textContent = assignment.user.formattedUsername
@@ -231,16 +274,50 @@ export class AssignmentsList {
 
 			channelElement.querySelector('strong').textContent = channel ? `@${channel}` : ''
 			channelElement.hidden = !channel
-			if (comment.value === row.savedComment) {
-				comment.value = assignment.comment
-				if (row.savedComment !== assignment.comment) {
-					row.element.querySelector('details').open = !!assignment.comment
-				}
-			} else if (comment.value === assignment.comment) {
-				row.element.querySelector('details').open = !!assignment.comment
+
+			const removedChannelElement = row.element.querySelector('.removed-channel')
+			const removedChannel = assignment.formattedRemovedChannel ?? ''
+
+			row.element.querySelector('.removed-at').textContent = assignment.formattedRemovedAt ?? ''
+			removedChannelElement.querySelector('strong').textContent = removedChannel ? `@${removedChannel}` : ''
+			removedChannelElement.hidden = !removedChannel
+
+			const shouldOpen = Boolean(assignmentComment || assignmentRemovedComment || faded || removed)
+			const savedChanged =
+				row.savedComment !== assignmentComment ||
+				row.savedRemovedComment !== assignmentRemovedComment ||
+				row.savedFaded !== faded ||
+				row.savedRemoved !== removed
+
+			if (comment.value === row.savedComment) comment.value = assignmentComment
+			if (fadedInput.checked === row.savedFaded) fadedInput.checked = faded
+			if (removedInput.checked === row.savedRemoved) {
+				removedInput.checked = removed
+				removalField.hidden = !removed
 			}
-			row.savedComment = assignment.comment
+			if (
+				removedComment.value === row.savedRemovedComment ||
+				!removed && !removedInput.checked
+			) {
+				removedComment.value = assignmentRemovedComment
+			}
+			row.syncStatus()
+			if (
+				savedChanged &&
+				comment.value === assignmentComment &&
+				removedComment.value === assignmentRemovedComment &&
+				fadedInput.checked === faded &&
+				removedInput.checked === removed
+			) {
+				row.element.querySelector('details').open = shouldOpen
+			}
+
+			row.savedComment = assignmentComment
+			row.savedFaded = faded
+			row.savedRemoved = removed
+			row.savedRemovedComment = assignmentRemovedComment
 			comment.setAttribute('aria-label', `Comment for ${assignment.user.formattedUsername} (optional)`)
+			removedComment.setAttribute('aria-label', `Removal reason for ${assignment.user.formattedUsername} (optional)`)
 			nextRows.set(key, row)
 			const current = this.#listElement.children[index]
 
@@ -262,21 +339,96 @@ export class AssignmentsList {
 
 	#createRow(assignment) {
 		const element = document.importNode(this.#template.content, true).querySelector('li')
-		const row = { element, assignment, savedComment: assignment.comment }
-		const form = element.querySelector('form')
+		const removed = Boolean(assignment.removedAt)
+		const faded = Boolean(assignment.faded)
+		const row = {
+			element,
+			assignment,
+			savedComment: assignment.comment ?? '',
+			savedFaded: faded,
+			savedRemoved: removed,
+			savedRemovedComment: assignment.removedComment ?? ''
+		}
+		const fields = element.querySelector('.assignment-fields')
+		const commentInput = fields.querySelector('input[name="comment"]')
+		const fadedInput = fields.querySelector('input[name="faded"]')
+		const removedInput = fields.querySelector('input[name="removed"]')
+		const removalField = fields.querySelector('.removal-comment-field')
+		const removedCommentInput = fields.querySelector('input[name="removedComment"]')
+		const fadedStatus = element.querySelector('.faded-status')
+		const commentStatus = element.querySelector('.comment-status')
+		const removedMeta = element.querySelector('.removed-meta')
 
-		const commentInput = form.querySelector('input[name="comment"]')
+		row.syncStatus = () => {
+			const commentText = commentInput.value.trim()
+			const removalText = removedInput.checked ? removedCommentInput.value.trim() : ''
+			const tooltip = [commentText, removalText ? `Removed: ${removalText}` : '']
+				.filter(Boolean)
+				.join('\n')
 
-		commentInput.value = assignment.comment
+			element.classList.toggle('faded', fadedInput.checked)
+			element.classList.toggle('removed', removedInput.checked)
+			fadedStatus.hidden = !fadedInput.checked
+			commentStatus.hidden = !tooltip
+			if (tooltip) {
+				commentStatus.title = tooltip
+			} else {
+				commentStatus.removeAttribute('title')
+			}
+			removedMeta.hidden = !(removedInput.checked && Boolean(row.assignment.removedAt))
+		}
+
+		commentInput.value = row.savedComment
+		fadedInput.checked = faded
+		removedInput.checked = removed
+		removalField.hidden = !removed
+		removedCommentInput.value = row.savedRemovedComment
+		row.syncStatus()
+
 		new CommentAutocomplete(
 			commentInput,
-			form.querySelector('menu.comment-suggestions'),
+			fields.querySelector('menu.comment-suggestions'),
 			query => this.#suggestComments(query)
 		)
-		element.querySelector('details').open = !!assignment.comment
-		form.addEventListener('submit', event => {
+		const removedAutocomplete = new CommentAutocomplete(
+			removedCommentInput,
+			fields.querySelector('menu.removal-comment-suggestions'),
+			query => this.#suggestComments(query, { removed: true })
+		)
+
+		element.querySelector('details').open = Boolean(
+			row.savedComment || row.savedRemovedComment || faded || removed
+		)
+		removedInput.addEventListener('change', () => {
+			fadedInput.checked = false
+			removalField.hidden = !removedInput.checked
+			if (!removedInput.checked) removedAutocomplete.close()
+			row.syncStatus()
+			this.#notifyPendingChange()
+		})
+		fadedInput.addEventListener('change', () => {
+			row.syncStatus()
+			this.#notifyPendingChange()
+		})
+		fields.addEventListener('input', () => {
+			row.syncStatus()
+			this.#notifyPendingChange()
+		})
+		fields.addEventListener('keydown', event => {
+			if (
+				event.defaultPrevented ||
+				event.isComposing ||
+				event.key !== 'Enter' ||
+				event.target.type !== 'text'
+			) return
+
+			const labelsForm = this.#element.closest('.labels')?.querySelector('form[name="labels"]')
+			const submitButton = labelsForm?.querySelector('button[type="submit"]')
+
+			if (!labelsForm || submitButton?.disabled) return
+
 			event.preventDefault()
-			this.#saveComment(form, row.assignment)
+			labelsForm.requestSubmit()
 		})
 		element.querySelector('button.delete-assignment').addEventListener('click', event => {
 			this.#delete(event.currentTarget, row.assignment)
@@ -308,7 +460,7 @@ export class AssignmentsList {
 
 	async #copy() {
 		const nicknames = this.#sort(
-			this.#assignments.filter(assignment => assignment.label.id == this.#label.id)
+			this.#assignments.filter(assignment => assignment.label.id == this.#label.id && !assignment.removedAt)
 		).map(assignment => assignment.user.login || assignment.user.username)
 
 		try {
@@ -325,31 +477,6 @@ export class AssignmentsList {
 		} catch (error) {
 			this.#toastError.show(error.message)
 			throw error
-		}
-	}
-
-	async #saveComment(form, assignment) {
-		const button = form.querySelector('button')
-		const comment = form.querySelector('input[name="comment"]')
-
-		if (button.disabled) return
-		const value = comment.value
-
-		button.disabled = true
-		comment.disabled = true
-
-		try {
-			await this.#mainStorage.update('assignments', assignments => assignments.map(existing => {
-				return existing.user.id == assignment.user.id && existing.label.id == assignment.label.id
-					? new Assignment({ ...existing, comment: value })
-					: existing
-			}))
-			form.closest('details').open = !!comment.value
-		} catch (error) {
-			new Toast(form.querySelector('.error')).show(error.message)
-		} finally {
-			button.disabled = false
-			comment.disabled = false
 		}
 	}
 
@@ -411,8 +538,8 @@ export class AssignmentsList {
 		}
 	}
 
-	#suggestComments(query) {
-		return this.#label ? getCommentSuggestions(this.#assignments, this.#label.id, query) : []
+	#suggestComments(query, options) {
+		return this.#label ? getCommentSuggestions(this.#assignments, this.#label.id, query, options) : []
 	}
 
 	#parseNicknames() {
