@@ -166,18 +166,60 @@ try {
 	assert.equal(await presentStatus.textContent(), 'Present')
 	assert.equal(await absentStatus.isVisible(), true)
 	assert.equal(await absentStatus.textContent(), 'Absent')
-	// Match the overview framing of the store screenshot without changing product styles.
-	await page.addStyleTag({ content: 'html { zoom: 0.35; }' })
+	// Frame top-level settings with the header of the first label at a readable scale.
+	await page.addStyleTag({ content: 'html { zoom: 0.7; }' })
 	await page.evaluate(async () => {
 		await document.fonts.ready
 		await Promise.all([...document.images].map(image => image.decode()))
 	})
-	const bounds = await page.evaluate(() => ({
-		width: document.documentElement.scrollWidth,
-		height: document.documentElement.scrollHeight
-	}))
+	const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+	const pageHeaderBounds = await page.locator('.page-header').boundingBox()
+	const firstLabelFieldsBounds = await scriptLabel.locator('.fields').boundingBox()
+	const firstLabelOptionsBounds = await scriptLabel.locator('.label-options').boundingBox()
+	const firstLabelAssignmentsHeadingBounds = await scriptLabel.locator('.assignments h4').boundingBox()
 
-	assert.ok(bounds.width <= 1280 && bounds.height <= 800, `Page overflows screenshot: ${JSON.stringify(bounds)}`)
+	assert.ok(scrollWidth <= 1280, `Page overflows screenshot horizontally: ${scrollWidth}`)
+	assert.ok(pageHeaderBounds && pageHeaderBounds.y >= 0, 'Page header is clipped')
+	assert.ok(
+		firstLabelFieldsBounds && firstLabelOptionsBounds &&
+		firstLabelOptionsBounds.y + firstLabelOptionsBounds.height <= 800,
+		'First label top controls are clipped'
+	)
+	assert.ok(
+		firstLabelAssignmentsHeadingBounds && firstLabelAssignmentsHeadingBounds.y >= 800,
+		'First label assignments heading is cut mid-line'
+	)
+	assert.deepEqual(errors, [])
+	await mkdir(output, { recursive: true })
+	await saveScreenshot(page, 'options-dark', 1280, 800)
+
+	// Show the Labels section with 3+ labels at a readable scale on its own screenshot.
+	assert.ok(data.labels.length >= 3, 'Expected at least 3 labels in the options screenshot')
+	const womanLabel = page.locator('.fieldsets > fieldset').nth(1)
+	const friendLabel = page.locator('.fieldsets > fieldset').nth(2)
+	const removedRow = friendLabel.locator('.assignments li.removed')
+
+	assert.equal(await womanLabel.locator('.assignments li input[name="comment"]').inputValue(), 'Confirmed on stream')
+	assert.equal(await womanLabel.locator('.assignments li input[name="removed"]').isChecked(), false)
+	assert.equal(await friendLabel.locator('.assignments .count').textContent(), '1, +1 removed')
+	assert.equal(await removedRow.locator('input[name="comment"]').inputValue(), 'Played co-op together')
+	assert.equal(await removedRow.locator('input[name="removed"]').isChecked(), true)
+	assert.equal(await removedRow.locator('input[name="removedComment"]').isVisible(), true)
+	assert.equal(await removedRow.locator('input[name="removedComment"]').inputValue(), 'Stopped playing together')
+	await page.addStyleTag({ content: 'html { zoom: 0.51; }' })
+	await page.waitForFunction(() => [...document.querySelectorAll('details[open]')].every(element => {
+		return getComputedStyle(element, '::details-content').opacity === '1'
+	}))
+	await page.locator('.labels').evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 18))
+	const labelsHeaderBounds = await page.locator('.labels > .section-header').boundingBox()
+	const lastLabelBounds = await page.locator('.fieldsets > fieldset').last()
+		.boundingBox()
+
+	assert.ok(labelsHeaderBounds && labelsHeaderBounds.y >= 0, 'Labels header is clipped')
+	assert.ok(
+		lastLabelBounds && lastLabelBounds.y + lastLabelBounds.height <= 800,
+		'Labels section overflows screenshot'
+	)
 	const presentStyle = await presentStatus.evaluate(element => ({
 		width: element.getBoundingClientRect().width,
 		background: getComputedStyle(element).backgroundColor
@@ -190,8 +232,7 @@ try {
 	assert.equal(presentStyle.width, absentStyle.width, 'Script status badges keep the same width')
 	assert.notEqual(presentStyle.background, absentStyle.background, 'Script states use different colors')
 	assert.deepEqual(errors, [])
-	await mkdir(output, { recursive: true })
-	await saveScreenshot(page, 'options-dark', 1280, 800)
+	await saveScreenshot(page, 'options-labels-dark', 1280, 800)
 
 	await page.addStyleTag({ content: 'html { zoom: 0.65; }' })
 	await scriptLabel.locator('.label-script > summary').click()
@@ -206,7 +247,7 @@ try {
 	await page.waitForFunction(() => [...document.querySelectorAll('details[open]')].every(element => {
 		return getComputedStyle(element, '::details-content').opacity === '1'
 	}))
-	await page.locator('.labels').evaluate(element => window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 24))
+	await page.locator('.labels').evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 24))
 	const labelBounds = await scriptLabel.boundingBox()
 	const editorBounds = await scriptLabel.locator('.cm-editor').boundingBox()
 	const functionBounds = await userFunction.boundingBox()
@@ -362,5 +403,6 @@ try {
 	}
 } finally {
 	await browser?.close()
+	server.closeAllConnections()
 	await new Promise(resolve => server.close(resolve))
 }

@@ -229,9 +229,13 @@ in the archive. No CDN is needed for syntax highlighting.
 ### Store screenshots
 
 Install the screenshot browser once with `pnpm exec playwright install chromium`.
-Then run `pnpm screenshots` to generate `pkg/screenshots/options-dark-1280x800.png`.
-The dark options overview shows the Bot check script marked Present and the other
-labels marked Absent, with all check scripts collapsed.
+Then run `pnpm screenshots` to generate `pkg/screenshots/options-dark-1280x800.png`
+and `pkg/screenshots/options-labels-dark-1280x800.png`.
+The first dark options screenshot shows Storage, Chat badges, and the top of the
+first label. The second focuses on the Labels section with all three example labels,
+showing the Bot check script marked Present, the other labels marked Absent, an
+assignment comment on Woman, and a removed assignment with its removal reason on
+Friend.
 `pkg/screenshots/label-check-script-1280x800.png` focuses on an expanded script editor
 and the `twitch.getUser()` function reference in Dark mode. Its Bot example checks whether the
 resolved login ends in `bot`.
@@ -255,9 +259,11 @@ The command uses the real options page with the example data in
 `exe/fixtures/options.json`, an isolated browser, and mocked storage and GitHub
 responses. It does not use your token or change your saved labels.
 
-The images use a fixed locale and time zone. The 1280×800 options overview uses
-46% page scale so all three example labels fit. The script editor uses 65% and
-scrolls to the Labels section. The check-result image uses a dark background
+The images use a fixed locale and time zone. The 1280×800 options screenshot uses
+70% page scale for the top settings and the start of the first label, while the
+labels overview uses 51% so all three example labels and their expanded assignment
+details fit comfortably. The script
+editor uses 65% and scrolls to the Labels section. The check-result image uses a dark background
 and 150% scale for readability. CSS, fonts, and icons load
 locally; unexpected external requests are blocked.
 
