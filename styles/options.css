@@ -228,6 +228,11 @@ body {
 		overflow: hidden;
 	}
 
+	.badge.none {
+		padding-inline: 0.5rem;
+		user-select: none;
+	}
+
 	.discrete-slider {
 		display: flex;
 		flex-direction: column;
@@ -754,7 +759,7 @@ body {
 				}
 
 				.script-status {
-					inline-size: 4.5em;
+					inline-size: 5.375em;
 				}
 
 				&[open] > summary .expansion-toggle,
