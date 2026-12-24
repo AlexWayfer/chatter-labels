@@ -42,7 +42,7 @@
 		"@codemirror/state": "^6.7.6",
 		"@codemirror/view": "^6.43.15",
 		"@lezer/highlight": "^1.2.5",
-		"beercss": "5.0.3",
+		"beercss": "5.0.4",
 		"sortablejs": "1.15.7"
 	}
 }
